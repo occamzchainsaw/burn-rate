@@ -11,6 +11,7 @@ import '../repositories/category_repository.dart';
 Handler buildHandler(
   TransactionRepository transactions,
   CategoryRepository categories, {
+  required String apiKey,
   bool logging = true,
 }) {
   final router = Router(
@@ -25,5 +26,8 @@ Handler buildHandler(
 
   var pipeline = const Pipeline();
   if (logging) pipeline = pipeline.addMiddleware(logRequests());
-  return pipeline.addMiddleware(errorHandler()).addHandler(router.call);
+  return pipeline
+      .addMiddleware(apiKeyAuth(apiKey))
+      .addMiddleware(errorHandler())
+      .addHandler(router.call);
 }

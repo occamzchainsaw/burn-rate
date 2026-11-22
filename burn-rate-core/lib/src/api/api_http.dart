@@ -6,11 +6,17 @@ import 'package:http/http.dart' as http;
 import '../models/api_exception.dart';
 
 class ApiHttp {
-  ApiHttp(this._baseUrl, {http.Client? httpClient})
-    : _http = httpClient ?? http.Client();
+  ApiHttp(
+    this._baseUrl, {
+    required this.apiKey,
+    http.Client? httpClient,
+    this.timeout = const Duration(seconds: 10),
+  }) : _http = httpClient ?? http.Client();
 
   final Uri _baseUrl;
+  final String apiKey;
   final http.Client _http;
+  final Duration timeout;
 
   void close() => _http.close();
 
@@ -20,11 +26,15 @@ class ApiHttp {
     Map<String, String> query = const {},
     Object? body,
   }) async {
-    final Uri url = _baseUrl
-        .replace(path: path)
-        .replace(queryParameters: query);
+    final Uri url = _baseUrl.replace(
+      path: path,
+      queryParameters: query.isEmpty ? null : query,
+    );
 
     final request = http.Request(method, url);
+    if (apiKey.isNotEmpty) {
+      request.headers['authorization'] = 'Bearer $apiKey';
+    }
     if (body != null) {
       request.headers['content-type'] = 'application/json';
       request.body = jsonEncode(body);
@@ -32,12 +42,12 @@ class ApiHttp {
 
     final http.Response response;
     try {
-      final streamed = await _http
-          .send(request)
-          .timeout(const Duration(seconds: 10));
+      final streamed = await _http.send(request).timeout(timeout);
       response = await http.Response.fromStream(streamed);
     } on TimeoutException {
-      throw const ApiConnectionException('No response within 10 s');
+      throw ApiConnectionException(
+        'No response within ${timeout.inSeconds} s',
+      );
     } on Exception catch (e) {
       throw ApiConnectionException('Request failed: $e');
     }

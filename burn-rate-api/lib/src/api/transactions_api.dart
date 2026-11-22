@@ -28,10 +28,16 @@ class TransactionsApi {
   Future<Response> _list(Request request) async {
     final q = request.url.queryParameters;
     final items = await _transactions.list(
-      from: q['from'] == null ? null : parseDate(q['from'], 'from'),
-      to: q['to'] == null ? null : parseDate(q['to'], 'to'),
-      type: q['type'] == null ? null : TransactionType.parse(q['type']),
-      categoryId: q['categoryId'] == null ? null : q['categoryId'] as String
+      from: q['from'] == null
+          ? null
+          : orBadRequest('from', () => parseDate(q['from'], 'from')),
+      to: q['to'] == null
+          ? null
+          : orBadRequest('to', () => parseDate(q['to'], 'to')),
+      type: q['type'] == null
+          ? null
+          : orBadRequest('type', () => TransactionType.parse(q['type'])),
+      categoryId: q['categoryId'],
     );
     return jsonResponse(items);
   }

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:shelf/shelf.dart';
@@ -20,4 +21,32 @@ Middleware errorHandler() {
       }
     };
   };
+}
+
+Middleware apiKeyAuth(String expectedKey) {
+  final expected = utf8.encode(expectedKey);
+  return (Handler inner) => (Request request) {
+    if (request.url.path == 'health') return inner(request);
+
+    final header = request.headers['authorization'];
+    const prefix = 'Bearer ';
+    if (header == null ||
+        !header.startsWith(prefix) ||
+        !_constantTimeEquals(
+          utf8.encode(header.substring(prefix.length)),
+          expected,
+        )) {
+      return jsonResponse({'error': 'Unauthorised'}, status: 401);
+    }
+    return inner(request);
+  };
+}
+
+bool _constantTimeEquals(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff == 0;
 }

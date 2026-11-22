@@ -28,7 +28,9 @@ class CategoriesApi {
   Future<Response> _list(Request request) async {
     final q = request.url.queryParameters;
     final items = await _categories.list(
-      type: q['type'] == null ? null : TransactionType.parse(q['type']),
+      type: q['type'] == null
+          ? null
+          : orBadRequest('type', () => TransactionType.parse(q['type'])),
     );
     return jsonResponse(items);
   }

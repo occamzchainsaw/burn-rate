@@ -49,14 +49,11 @@ class TransactionInput {
     }
 
     return TransactionInput(
-      type: TransactionType.parse(json['type']),
+      type: orBadRequest('type', () => TransactionType.parse(json['type'])),
       amount: amount,
       currency: currency,
       categoryId: categoryId,
-      date: orBadRequest(
-        'date',
-        () => parseDate(json['date'], 'date'),
-      ),
+      date: orBadRequest('date', () => parseDate(json['date'], 'date')),
       note: note as String?,
     );
   }
@@ -85,10 +82,7 @@ class Transaction {
     'amount': amount,
     'currency': currency,
     'categoryId': categoryId,
-    'date': orBadRequest(
-      'date',
-      () => formatDate(date),
-    ),
+    'date': formatDate(date),
     'note': note,
   };
 }

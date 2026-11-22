@@ -5,8 +5,17 @@ import 'api_http.dart';
 import 'package:http/http.dart' as http;
 
 class BurnRateClient {
-  BurnRateClient(Uri baseUrl, {http.Client? httpClient})
-    : _http = ApiHttp(baseUrl, httpClient: httpClient) {
+  BurnRateClient(
+    Uri baseUrl, {
+    http.Client? httpClient,
+    String apiKey = '',
+    Duration timeout = const Duration(seconds: 10),
+  }) : _http = ApiHttp(
+         baseUrl,
+         httpClient: httpClient,
+         apiKey: apiKey,
+         timeout: timeout,
+       ) {
     categories = CategoriesClient(_http);
     transactions = TransactionsClient(_http);
   }
