@@ -1,58 +1,133 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:burn_rate_api/burn_rate_api.dart';
+import 'package:burn_rate_api/src/db/database.dart';
+import 'package:burn_rate_api/src/repositories/sqlite_category_repository.dart';
+import 'package:burn_rate_api/src/repositories/sqlite_transaction_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:test/test.dart';
 
+const _testApiKey = 'test-api-key-0123456789012345678';
+
 void main() {
   group('bin/server.dart entrypoint', () {
-    late Process process;
-    late String baseUrl;
+    test(
+      'exits with error when BURN_RATE_API_KEY is missing or invalid',
+      () async {
+        final missingKey = await Process.run(
+          'dart',
+          ['run', 'bin/server.dart'],
+          environment: {'PORT': '0', 'BURN_RATE_DB': ':memory:'},
+        );
+        expect(missingKey.exitCode, isNonZero);
+        expect(missingKey.stderr, contains('BURN_RATE_API_KEY'));
 
-    setUp(() async {
-      process = await Process.start(
-        'dart',
-        ['run', 'bin/server.dart'],
-        environment: {'PORT': '0'},
-      );
+        final shortKey = await Process.run(
+          'dart',
+          ['run', 'bin/server.dart'],
+          environment: {
+            'PORT': '0',
+            'BURN_RATE_DB': ':memory:',
+            'BURN_RATE_API_KEY': 'too-short',
+          },
+        );
+        expect(shortKey.exitCode, isNonZero);
+        expect(shortKey.stderr, contains('BURN_RATE_API_KEY'));
+      },
+    );
 
-      final line = await process.stdout
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .first;
-      final match = RegExp(r'Listening on http://[^:]+:(\d+)').firstMatch(line);
-      if (match == null) {
-        fail('Unexpected server startup output: $line');
-      }
-      baseUrl = 'http://127.0.0.1:${match.group(1)}';
-    });
+    group('running server', () {
+      late Process process;
+      late String baseUrl;
 
-    tearDown(() async {
-      process.kill();
-      await process.exitCode;
-    });
+      setUp(() async {
+        process = await Process.start(
+          'dart',
+          ['run', 'bin/server.dart'],
+          environment: {
+            'PORT': '0',
+            'BURN_RATE_DB': ':memory:',
+            'BURN_RATE_API_KEY': _testApiKey,
+          },
+        );
 
-    test('responds on /health and returns 404 for unknown routes', () async {
-      final health = await http.get(Uri.parse('$baseUrl/health'));
-      expect(health.statusCode, 200);
-      expect(health.body, 'ok');
+        final line = await process.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .first;
+        final match = RegExp(r'Listening on http://[^:]+:(\d+)')
+            .firstMatch(line);
+        if (match == null) {
+          fail('Unexpected server startup output: $line');
+        }
+        baseUrl = 'http://127.0.0.1:${match.group(1)}';
+      });
 
-      final missing = await http.get(Uri.parse('$baseUrl/foobar'));
-      expect(missing.statusCode, 404);
-      expect(jsonDecode(missing.body), {'error': 'No route for GET /foobar'});
+      tearDown(() async {
+        process.kill();
+        await process.exitCode;
+      });
+
+      test('responds on /health, enforces auth, and returns 404 for unknown routes', () async {
+        final health = await http.get(Uri.parse('$baseUrl/health'));
+        expect(health.statusCode, 200);
+        expect(health.body, 'ok');
+
+        final unauth = await http.get(Uri.parse('$baseUrl/foobar'));
+        expect(unauth.statusCode, 401);
+        expect(jsonDecode(unauth.body), {'error': 'Unauthorised'});
+
+        final missing = await http.get(
+          Uri.parse('$baseUrl/foobar'),
+          headers: {'authorization': 'Bearer $_testApiKey'},
+        );
+        expect(missing.statusCode, 404);
+        expect(jsonDecode(missing.body), {'error': 'No route for GET /foobar'});
+      });
     });
   });
 
-  group('Burn Rate API', () {
+  _runApiSuite('Burn Rate API (in-memory)', () {
+    return (
+      InMemoryTransactionRepository(),
+      InMemoryCategoryRepository(),
+      () {},
+    );
+  });
+
+  _runApiSuite('Burn Rate API (sqlite)', () {
+    final db = openDatabase(':memory:');
+    return (
+      SqliteTransactionRepository(db),
+      SqliteCategoryRepository(db),
+      db.close,
+    );
+  });
+}
+
+void _runApiSuite(
+  String suiteName,
+  (TransactionRepository, CategoryRepository, FutureOr<void> Function() dispose)
+  Function()
+  createRepos,
+) {
+  group(suiteName, () {
     late HttpServer server;
     late String baseUrl;
+    late FutureOr<void> Function() disposeRepos;
+
+    const authHeaders = {'authorization': 'Bearer $_testApiKey'};
 
     setUp(() async {
+      final (transactionsRepo, categoriesRepo, dispose) = createRepos();
+      disposeRepos = dispose;
       final handler = buildHandler(
-        InMemoryTransactionRepository(),
-        InMemoryCategoryRepository(),
+        transactionsRepo,
+        categoriesRepo,
+        apiKey: _testApiKey,
         logging: false,
       );
       server = await shelf_io.serve(handler, InternetAddress.loopbackIPv4, 0);
@@ -61,20 +136,27 @@ void main() {
 
     tearDown(() async {
       await server.close(force: true);
+      await disposeRepos();
     });
 
     Uri uri(String path, [Map<String, String>? query]) =>
         Uri.parse('$baseUrl$path').replace(queryParameters: query);
 
+    Future<http.Response> getAuth(String path, [Map<String, String>? query]) =>
+        http.get(uri(path, query), headers: authHeaders);
+
+    Future<http.Response> deleteAuth(String path) =>
+        http.delete(uri(path), headers: authHeaders);
+
     Future<http.Response> postJson(String path, Object? body) => http.post(
       uri(path),
-      headers: {'content-type': 'application/json'},
+      headers: {...authHeaders, 'content-type': 'application/json'},
       body: jsonEncode(body),
     );
 
     Future<http.Response> putJson(String path, Object? body) => http.put(
       uri(path),
-      headers: {'content-type': 'application/json'},
+      headers: {...authHeaders, 'content-type': 'application/json'},
       body: jsonEncode(body),
     );
 
@@ -116,15 +198,37 @@ void main() {
       return jsonDecode(res.body) as Map<String, dynamic>;
     }
 
-    group('health & error handling', () {
-      test('GET /health returns 200 ok', () async {
+    group('health, auth & error handling', () {
+      test('GET /health returns 200 ok without auth', () async {
         final res = await http.get(uri('/health'));
         expect(res.statusCode, 200);
         expect(res.body, 'ok');
       });
 
+      test('rejects missing, malformed, or wrong API key with 401', () async {
+        final cases = <Map<String, String>>[
+          {},
+          {'authorization': _testApiKey},
+          {'authorization': 'Basic $_testApiKey'},
+          {'authorization': 'Bearer: $_testApiKey'},
+          {'authorization': 'Bearer wrong-key'},
+        ];
+
+        for (final headers in cases) {
+          final res = await http.get(
+            uri('/api/v1/categories'),
+            headers: headers,
+          );
+          expect(res.statusCode, 401, reason: 'Headers: $headers');
+          expect(decodeError(res), {'error': 'Unauthorised'});
+        }
+      });
+
       test('unknown route returns 404 JSON error', () async {
-        final res = await http.post(uri('/api/v1/does-not-exist'));
+        final res = await http.post(
+          uri('/api/v1/does-not-exist'),
+          headers: authHeaders,
+        );
         expect(res.statusCode, 404);
         expect(decodeError(res), {
           'error': 'No route for POST /api/v1/does-not-exist',
@@ -132,7 +236,11 @@ void main() {
       });
 
       test('empty body returns 400', () async {
-        final res = await http.post(uri('/api/v1/categories'), body: '   ');
+        final res = await http.post(
+          uri('/api/v1/categories'),
+          headers: authHeaders,
+          body: '   ',
+        );
         expect(res.statusCode, 400);
         expect(decodeError(res), {'error': 'Request body is empty'});
       });
@@ -140,6 +248,7 @@ void main() {
       test('malformed JSON returns 400', () async {
         final res = await http.post(
           uri('/api/v1/categories'),
+          headers: authHeaders,
           body: '{not valid json',
         );
         expect(res.statusCode, 400);
@@ -163,7 +272,7 @@ void main() {
 
     group('categories', () {
       test('GET /api/v1/categories returns empty list initially', () async {
-        final res = await http.get(uri('/api/v1/categories'));
+        final res = await getAuth('/api/v1/categories');
         expect(res.statusCode, 200);
         expect(res.headers['content-type'], startsWith('application/json'));
         expect(jsonDecode(res.body), isEmpty);
@@ -216,7 +325,7 @@ void main() {
           final rent = await createCategory(name: 'Rent', type: 'expense');
           final salary = await createCategory(name: 'Salary', type: 'income');
 
-          final allRes = await http.get(uri('/api/v1/categories'));
+          final allRes = await getAuth('/api/v1/categories');
           expect(allRes.statusCode, 200);
           final all = jsonDecode(allRes.body) as List<dynamic>;
           expect(
@@ -224,9 +333,9 @@ void main() {
             unorderedEquals([food['id'], rent['id'], salary['id']]),
           );
 
-          final expRes = await http.get(
-            uri('/api/v1/categories', {'type': 'expense'}),
-          );
+          final expRes = await getAuth('/api/v1/categories', {
+            'type': 'expense',
+          });
           expect(expRes.statusCode, 200);
           final expenses = jsonDecode(expRes.body) as List<dynamic>;
           expect(
@@ -234,16 +343,14 @@ void main() {
             unorderedEquals([food['id'], rent['id']]),
           );
 
-          final incRes = await http.get(
-            uri('/api/v1/categories', {'type': 'income'}),
-          );
+          final incRes = await getAuth('/api/v1/categories', {
+            'type': 'income',
+          });
           expect(incRes.statusCode, 200);
           final incomes = jsonDecode(incRes.body) as List<dynamic>;
           expect(incomes.map((c) => c['id']), [salary['id']]);
 
-          final badRes = await http.get(
-            uri('/api/v1/categories', {'type': 'bogus'}),
-          );
+          final badRes = await getAuth('/api/v1/categories', {'type': 'bogus'});
           expect(badRes.statusCode, 400);
         },
       );
@@ -251,13 +358,11 @@ void main() {
       test('GET /api/v1/categories/{id} returns category or 404', () async {
         final created = await createCategory(name: 'Coffee');
 
-        final found = await http.get(
-          uri('/api/v1/categories/${created['id']}'),
-        );
+        final found = await getAuth('/api/v1/categories/${created['id']}');
         expect(found.statusCode, 200);
         expect(jsonDecode(found.body), created);
 
-        final missing = await http.get(uri('/api/v1/categories/missing-id'));
+        final missing = await getAuth('/api/v1/categories/missing-id');
         expect(missing.statusCode, 404);
       });
 
@@ -309,7 +414,7 @@ void main() {
           contains("Can't change type"),
         );
 
-        final after = await http.get(uri('/api/v1/categories/${cat['id']}'));
+        final after = await getAuth('/api/v1/categories/${cat['id']}');
         expect(after.statusCode, 200);
         expect(jsonDecode(after.body)['type'], 'expense');
       });
@@ -319,17 +424,15 @@ void main() {
         () async {
           final cat = await createCategory(name: 'Temporary');
 
-          final del = await http.delete(uri('/api/v1/categories/${cat['id']}'));
+          final del = await deleteAuth('/api/v1/categories/${cat['id']}');
           expect(del.statusCode, 204);
           expect(del.body, isEmpty);
 
-          final getAfter = await http.get(
-            uri('/api/v1/categories/${cat['id']}'),
-          );
+          final getAfter = await getAuth('/api/v1/categories/${cat['id']}');
           expect(getAfter.statusCode, 404);
 
-          final delMissing = await http.delete(
-            uri('/api/v1/categories/${cat['id']}'),
+          final delMissing = await deleteAuth(
+            '/api/v1/categories/${cat['id']}',
           );
           expect(delMissing.statusCode, 404);
         },
@@ -339,30 +442,24 @@ void main() {
         final cat = await createCategory(name: 'Utilities');
         final tx = await createTransaction(categoryId: cat['id'] as String);
 
-        final conflictDel = await http.delete(
-          uri('/api/v1/categories/${cat['id']}'),
-        );
+        final conflictDel = await deleteAuth('/api/v1/categories/${cat['id']}');
         expect(conflictDel.statusCode, 409);
         expect(decodeError(conflictDel)['error'], contains('still exist'));
 
-        final stillThere = await http.get(
-          uri('/api/v1/categories/${cat['id']}'),
-        );
+        final stillThere = await getAuth('/api/v1/categories/${cat['id']}');
         expect(stillThere.statusCode, 200);
 
-        final delTx = await http.delete(
-          uri('/api/v1/transactions/${tx['id']}'),
-        );
+        final delTx = await deleteAuth('/api/v1/transactions/${tx['id']}');
         expect(delTx.statusCode, 204);
 
-        final okDel = await http.delete(uri('/api/v1/categories/${cat['id']}'));
+        final okDel = await deleteAuth('/api/v1/categories/${cat['id']}');
         expect(okDel.statusCode, 204);
       });
     });
 
     group('transactions', () {
       test('GET /api/v1/transactions returns empty list initially', () async {
-        final res = await http.get(uri('/api/v1/transactions'));
+        final res = await getAuth('/api/v1/transactions');
         expect(res.statusCode, 200);
         expect(jsonDecode(res.body), isEmpty);
       });
@@ -380,7 +477,7 @@ void main() {
             'date': '2026-11-10',
             'note': 'Weekly shop',
           });
-          expect(withNote.statusCode, 201);
+          expect(withNote.statusCode, 201, reason: withNote.body);
           final body1 = jsonDecode(withNote.body) as Map<String, dynamic>;
           expect(
             withNote.headers['location'],
@@ -403,7 +500,7 @@ void main() {
             'categoryId': cat['id'],
             'date': '2026-11-11',
           });
-          expect(withoutNote.statusCode, 201);
+          expect(withoutNote.statusCode, 201, reason: withoutNote.body);
           final body2 = jsonDecode(withoutNote.body) as Map<String, dynamic>;
           expect(body2['note'], isNull);
         },
@@ -486,49 +583,45 @@ void main() {
             amount: 200000,
           );
 
-          final allRes = await http.get(uri('/api/v1/transactions'));
+          final allRes = await getAuth('/api/v1/transactions');
           expect(allRes.statusCode, 200);
           final all = jsonDecode(allRes.body) as List<dynamic>;
           expect(all.map((t) => t['id']), [t1['id'], t2['id'], t3['id']]);
 
-          final rangeRes = await http.get(
-            uri('/api/v1/transactions', {
-              'from': '2026-11-01',
-              'to': '2026-11-10',
-            }),
-          );
+          final rangeRes = await getAuth('/api/v1/transactions', {
+            'from': '2026-11-01',
+            'to': '2026-11-10',
+          });
           expect(rangeRes.statusCode, 200);
           expect(
             (jsonDecode(rangeRes.body) as List<dynamic>).map((t) => t['id']),
             [t1['id'], t2['id']],
           );
 
-          final typeRes = await http.get(
-            uri('/api/v1/transactions', {'type': 'expense'}),
-          );
+          final typeRes = await getAuth('/api/v1/transactions', {
+            'type': 'expense',
+          });
           expect(typeRes.statusCode, 200);
           expect(
             (jsonDecode(typeRes.body) as List<dynamic>).map((t) => t['id']),
             [t2['id'], t3['id']],
           );
 
-          final catRes = await http.get(
-            uri('/api/v1/transactions', {'categoryId': food['id'] as String}),
-          );
+          final catRes = await getAuth('/api/v1/transactions', {
+            'categoryId': food['id'] as String,
+          });
           expect(catRes.statusCode, 200);
           expect(
             (jsonDecode(catRes.body) as List<dynamic>).map((t) => t['id']),
             [t3['id']],
           );
 
-          final combinedRes = await http.get(
-            uri('/api/v1/transactions', {
-              'from': '2026-11-05',
-              'to': '2026-11-25',
-              'type': 'expense',
-              'categoryId': rent['id'] as String,
-            }),
-          );
+          final combinedRes = await getAuth('/api/v1/transactions', {
+            'from': '2026-11-05',
+            'to': '2026-11-25',
+            'type': 'expense',
+            'categoryId': rent['id'] as String,
+          });
           expect(combinedRes.statusCode, 200);
           expect(
             (jsonDecode(combinedRes.body) as List<dynamic>).map((t) => t['id']),
@@ -545,7 +638,7 @@ void main() {
             {'to': 'not-a-date'},
             {'type': 'other'},
           ]) {
-            final res = await http.get(uri('/api/v1/transactions', query));
+            final res = await getAuth('/api/v1/transactions', query);
             expect(res.statusCode, 400, reason: 'Query: $query');
           }
         },
@@ -557,13 +650,11 @@ void main() {
           final cat = await createCategory(name: 'Books');
           final tx = await createTransaction(categoryId: cat['id'] as String);
 
-          final found = await http.get(uri('/api/v1/transactions/${tx['id']}'));
+          final found = await getAuth('/api/v1/transactions/${tx['id']}');
           expect(found.statusCode, 200);
           expect(jsonDecode(found.body), tx);
 
-          final missing = await http.get(
-            uri('/api/v1/transactions/missing-id'),
-          );
+          final missing = await getAuth('/api/v1/transactions/missing-id');
           expect(missing.statusCode, 404);
         },
       );
@@ -586,7 +677,7 @@ void main() {
           'date': '2026-11-17',
           'note': null,
         });
-        expect(updated.statusCode, 200);
+        expect(updated.statusCode, 200, reason: updated.body);
         expect(jsonDecode(updated.body), {
           'id': tx['id'],
           'type': 'income',
@@ -622,19 +713,15 @@ void main() {
           final cat = await createCategory(name: 'Travel');
           final tx = await createTransaction(categoryId: cat['id'] as String);
 
-          final del = await http.delete(
-            uri('/api/v1/transactions/${tx['id']}'),
-          );
+          final del = await deleteAuth('/api/v1/transactions/${tx['id']}');
           expect(del.statusCode, 204);
           expect(del.body, isEmpty);
 
-          final getAfter = await http.get(
-            uri('/api/v1/transactions/${tx['id']}'),
-          );
+          final getAfter = await getAuth('/api/v1/transactions/${tx['id']}');
           expect(getAfter.statusCode, 404);
 
-          final delMissing = await http.delete(
-            uri('/api/v1/transactions/${tx['id']}'),
+          final delMissing = await deleteAuth(
+            '/api/v1/transactions/${tx['id']}',
           );
           expect(delMissing.statusCode, 404);
         },

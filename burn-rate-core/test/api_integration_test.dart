@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:burn_rate_api/burn_rate_api.dart' as api;
@@ -5,29 +6,79 @@ import 'package:burn_rate_core/burn_rate_core.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:test/test.dart';
 
-void main() {
-  const validApiKey = 'dev-key-not-secret-0000000000000';
+const _validApiKey = 'dev-key-not-secret-0000000000000';
 
-  group('BurnRateClient <-> burn_rate_api integration', () {
+void main() {
+  _runIntegrationSuite('BurnRateClient <-> burn_rate_api (in-memory)', () {
+    return (
+      api.InMemoryTransactionRepository(),
+      api.InMemoryCategoryRepository(),
+      () {},
+    );
+  });
+
+  _runIntegrationSuite('BurnRateClient <-> burn_rate_api (sqlite)', () {
+    final db = api.openDatabase(':memory:');
+    return (
+      api.SqliteTransactionRepository(db),
+      api.SqliteCategoryRepository(db),
+      db.close,
+    );
+  });
+
+  test('throws ApiConnectionException when server is unreachable', () async {
+    // Reserve and immediately release an ephemeral port so nothing listens on it.
+    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final closedPort = socket.port;
+    await socket.close();
+
+    final unreachableClient = BurnRateClient(
+      Uri.parse('http://127.0.0.1:$closedPort'),
+      apiKey: _validApiKey,
+    );
+    addTearDown(unreachableClient.close);
+
+    await expectLater(
+      () => unreachableClient.categories.list(),
+      throwsA(isA<ApiConnectionException>()),
+    );
+  });
+}
+
+void _runIntegrationSuite(
+  String suiteName,
+  (
+    api.TransactionRepository,
+    api.CategoryRepository,
+    FutureOr<void> Function() dispose,
+  )
+  Function()
+  createRepos,
+) {
+  group(suiteName, () {
     late HttpServer server;
     late Uri baseUrl;
     late BurnRateClient client;
+    late FutureOr<void> Function() disposeRepos;
 
     setUp(() async {
+      final (transactionsRepo, categoriesRepo, dispose) = createRepos();
+      disposeRepos = dispose;
       final handler = api.buildHandler(
-        api.InMemoryTransactionRepository(),
-        api.InMemoryCategoryRepository(),
-        apiKey: validApiKey,
+        transactionsRepo,
+        categoriesRepo,
+        apiKey: _validApiKey,
         logging: false,
       );
       server = await shelf_io.serve(handler, InternetAddress.loopbackIPv4, 0);
       baseUrl = Uri.parse('http://127.0.0.1:${server.port}');
-      client = BurnRateClient(baseUrl, apiKey: validApiKey);
+      client = BurnRateClient(baseUrl, apiKey: _validApiKey);
     });
 
     tearDown(() async {
       client.close();
       await server.close(force: true);
+      await disposeRepos();
     });
 
     test('rejects missing or wrong API key with 401 ApiException', () async {
@@ -338,24 +389,6 @@ void main() {
       expect(
         money.format(totalForCategory(expenses, transit.id).total),
         r'$12.50',
-      );
-    });
-
-    test('throws ApiConnectionException when server is unreachable', () async {
-      // Reserve and immediately release an ephemeral port so nothing listens on it.
-      final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      final closedPort = socket.port;
-      await socket.close();
-
-      final unreachableClient = BurnRateClient(
-        Uri.parse('http://127.0.0.1:$closedPort'),
-        apiKey: validApiKey,
-      );
-      addTearDown(unreachableClient.close);
-
-      await expectLater(
-        () => unreachableClient.categories.list(),
-        throwsA(isA<ApiConnectionException>()),
       );
     });
   });
