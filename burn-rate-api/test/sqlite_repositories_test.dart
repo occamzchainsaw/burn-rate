@@ -7,11 +7,11 @@ import 'package:test/test.dart';
 
 void main() {
   group('openDatabase', () {
-    test('initializes schema, sets userVersion = 2, and enables foreign keys', () {
+    test('initializes schema, sets userVersion = 3, and enables foreign keys', () {
       final db = openDatabase(':memory:');
       addTearDown(db.close);
 
-      expect(db.userVersion, 2);
+      expect(db.userVersion, 3);
       final fk = db.select('PRAGMA foreign_keys');
       expect(fk.single.values.single, 1);
 
@@ -52,7 +52,7 @@ void main() {
 
         final db2 = openDatabase(dbPath);
         addTearDown(db2.close);
-        expect(db2.userVersion, 2);
+        expect(db2.userVersion, 3);
 
         final categories2 = SqliteCategoryRepository(db2);
         final transactions2 = SqliteTransactionRepository(db2);
@@ -91,6 +91,7 @@ void main() {
           ('bbbbbbbb-2', 'food', 'expense'),
           ('cccccccc-3', 'Food', 'expense'),
           ('dddddddd-4', 'Food', 'income');
+        CREATE TABLE transactions (id TEXT PRIMARY KEY) STRICT;
         PRAGMA user_version = 1;
       ''');
         v1.close();
@@ -98,7 +99,7 @@ void main() {
         final db = openDatabase(dbPath);
         addTearDown(db.close);
 
-        expect(db.userVersion, 2);
+        expect(db.userVersion, 3);
         expect(
           [
             for (final row in db.select(
@@ -116,6 +117,27 @@ void main() {
         );
       },
     );
+
+    test('every write raises the revision, and the id stays', () {
+      final db = openDatabase(':memory:');
+      addTearDown(db.close);
+
+      final seen = [readSyncState(db)];
+      for (final sql in [
+        "INSERT INTO categories VALUES ('c', 'Food', 'expense')",
+        "INSERT INTO transactions VALUES ('t', 'expense', 1, 'PLN', 'c', '2026-01-01', NULL)",
+        "UPDATE transactions SET amount = 2",
+        "UPDATE categories SET name = 'Eating'",
+        "DELETE FROM transactions",
+        "DELETE FROM categories",
+      ]) {
+        db.execute(sql);
+        seen.add(readSyncState(db));
+      }
+
+      expect({for (final state in seen) state.databaseId}, hasLength(1));
+      expect([for (final state in seen) state.revision], [1, 2, 3, 4, 5, 6, 7]);
+    });
   });
 
   group('SqliteCategoryRepository', () {

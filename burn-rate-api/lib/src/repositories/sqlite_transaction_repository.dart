@@ -51,8 +51,8 @@ class SqliteTransactionRepository implements TransactionRepository {
   }
 
   @override
-  Future<Transaction> create(TransactionInput input) async {
-    final transaction = Transaction.fromInput(_uuid.v4(), input);
+  Future<Transaction> create(TransactionInput input, {String? id}) async {
+    final transaction = Transaction.fromInput(id ?? _uuid.v4(), input);
     _db.execute(
       'INSERT INTO transactions (id, type, amount, currency, category_id, date, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [

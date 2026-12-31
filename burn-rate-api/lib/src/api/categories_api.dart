@@ -21,7 +21,7 @@ class CategoriesApi {
       ..get(_base, _list) // GET    /api/v1/categories?type=
       ..post(_base, _create) // POST   /api/v1/categories
       ..get('$_base/<id>', _get) // GET    /api/v1/categories/{id}
-      ..put('$_base/<id>', _replace) // PUT    /api/v1/categories/{id}
+      ..put('$_base/<id>', _put) // PUT    /api/v1/categories/{id}
       ..delete('$_base/<id>', _delete); // DELETE /api/v1/categories/{id}
   }
 
@@ -52,14 +52,21 @@ class CategoriesApi {
     return jsonResponse(t);
   }
 
-  Future<Response> _replace(Request request, String id) async {
+  /// Replaces the category, or creates it with this id. Repeating the request
+  /// changes nothing.
+  Future<Response> _put(Request request, String id) async {
     final input = CategoryInput.fromJson(await readJson(request));
     final existing = await _categories.getById(id);
-    if (existing == null) throw NotFoundException('Category $id not found');
-    await _checkTypeChange(existing, input);
+    if (existing == null) {
+      checkNewId(id);
+    } else {
+      await _checkTypeChange(existing, input);
+    }
     await _checkNameIsFree(input, exceptId: id);
-    final updated = await _categories.replace(id, input);
-    return jsonResponse(updated);
+    if (await _categories.replace(id, input) case final updated?) {
+      return jsonResponse(updated);
+    }
+    return jsonResponse(await _categories.create(input, id: id), status: 201);
   }
 
   Future<Response> _delete(Request request, String id) async {

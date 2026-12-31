@@ -1,4 +1,5 @@
 import 'package:sqlite3/sqlite3.dart';
+import 'package:uuid/uuid.dart';
 
 Database openDatabase(String path) {
   final db = path == ':memory:' ? sqlite3.openInMemory() : sqlite3.open(path);
@@ -46,6 +47,25 @@ void _migrate(Database db) {
       CREATE UNIQUE INDEX categories_type_name
         ON categories(type, name COLLATE NOCASE);
       PRAGMA user_version = 2;
+      COMMIT;
+    ''');
+  }
+  if (db.userVersion < 3) {
+    // Triggers count every write, including ones made without this server.
+    db.execute('''
+      BEGIN;
+      CREATE TABLE sync_state (
+        database_id TEXT NOT NULL,
+        revision    INTEGER NOT NULL
+      ) STRICT;
+      INSERT INTO sync_state VALUES ('${const Uuid().v4()}', 1);
+      ${[
+      for (final table in ['categories', 'transactions'])
+        for (final change in ['INSERT', 'UPDATE', 'DELETE']) '''
+      CREATE TRIGGER ${table}_${change.toLowerCase()} AFTER $change ON $table
+      BEGIN UPDATE sync_state SET revision = revision + 1; END;''',
+    ].join()}
+      PRAGMA user_version = 3;
       COMMIT;
     ''');
   }

@@ -9,8 +9,8 @@ class InMemoryCategoryRepository implements CategoryRepository {
   final _uuid = Uuid();
 
   @override
-  Future<Category> create(CategoryInput input) async {
-    final t = Category.fromInput(_uuid.v4(), input);
+  Future<Category> create(CategoryInput input, {String? id}) async {
+    final t = Category.fromInput(id ?? _uuid.v4(), input);
     _items[t.id] = t;
     return t;
   }

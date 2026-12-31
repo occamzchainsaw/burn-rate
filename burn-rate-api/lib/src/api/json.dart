@@ -16,6 +16,17 @@ Response jsonResponse(
   );
 }
 
+final _uuidPattern = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+);
+
+/// Checks an id that a client made up for something new.
+void checkNewId(String id) {
+  if (!_uuidPattern.hasMatch(id)) {
+    throw const BadRequestException("'id' must be a lower-case UUID");
+  }
+}
+
 Future<Object?> readJson(Request request) async {
   final body = await request.readAsString();
   if (body.trim().isEmpty) {

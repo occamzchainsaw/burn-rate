@@ -9,8 +9,8 @@ class InMemoryTransactionRepository implements TransactionRepository {
   final _uuid = Uuid();
 
   @override
-  Future<Transaction> create(TransactionInput input) async {
-    final t = Transaction.fromInput(_uuid.v4(), input);
+  Future<Transaction> create(TransactionInput input, {String? id}) async {
+    final t = Transaction.fromInput(id ?? _uuid.v4(), input);
     _items[t.id] = t;
     return t;
   }

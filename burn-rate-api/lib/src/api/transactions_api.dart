@@ -21,7 +21,7 @@ class TransactionsApi {
       ..get(_base, _list) // GET    /api/v1/transactions?from=&to=&type=
       ..post(_base, _create) // POST   /api/v1/transactions
       ..get('$_base/<id>', _get) // GET    /api/v1/transactions/{id}
-      ..put('$_base/<id>', _replace) // PUT    /api/v1/transactions/{id}
+      ..put('$_base/<id>', _put) // PUT    /api/v1/transactions/{id}
       ..delete('$_base/<id>', _delete); // DELETE /api/v1/transactions/{id}
   }
 
@@ -57,12 +57,16 @@ class TransactionsApi {
     return jsonResponse(t);
   }
 
-  Future<Response> _replace(Request request, String id) async {
+  /// Replaces the transaction, or creates it with this id. Repeating the
+  /// request changes nothing.
+  Future<Response> _put(Request request, String id) async {
     final input = TransactionInput.fromJson(await readJson(request));
     await _checkCategory(input);
-    final updated = await _transactions.replace(id, input);
-    if (updated == null) throw NotFoundException('Transaction $id not found');
-    return jsonResponse(updated);
+    if (await _transactions.replace(id, input) case final updated?) {
+      return jsonResponse(updated);
+    }
+    checkNewId(id);
+    return jsonResponse(await _transactions.create(input, id: id), status: 201);
   }
 
   Future<Response> _delete(Request request, String id) async {

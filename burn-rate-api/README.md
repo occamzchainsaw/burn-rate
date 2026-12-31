@@ -71,6 +71,9 @@ docker run --rm -u 1000 -v burn-rate_data:/data alpine cp /data/backups/burn_rat
 docker compose up -d
 ```
 
+The apps notice that the server went back to an older state. They stop syncing
+and ask whether to upload their own copy or to take over the server's.
+
 ## API
 
 All routes except `GET /health` need `Authorization: Bearer <key>`.
@@ -84,10 +87,17 @@ Errors are `{"error": "..."}`.
 | `GET /api/v1/transactions` | filters: `from`, `to` (inclusive), `type`, `categoryId`; oldest first |
 | `POST /api/v1/transactions` | `{type, amount, currency, categoryId, date, note?}` |
 | `GET`, `PUT`, `DELETE /api/v1/transactions/<id>` | |
+| `GET /api/v1/snapshot` | everything at once, for clients with their own copy |
 
 - `type` is `expense` or `income`. A transaction and its category have the same type.
 - `amount` is a positive integer in the currency's minor units: `4599` PLN is 45.99 zł.
 - `date` is `YYYY-MM-DD`.
+- `PUT` creates the item if there is none with that id, which must be a
+  lower-case UUID. Clients that make up their own ids can repeat a request
+  without creating duplicates.
+- The snapshot has a `databaseId` and a `revision` that goes up with every
+  change, and both are its `ETag`. With `If-None-Match` the answer is 304 while
+  nothing has changed.
 - Category names are at most 50 characters and unique per type, ignoring case.
 - 409: the name is taken, or the category can't be deleted or change its type
   because transactions use it.

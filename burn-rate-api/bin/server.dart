@@ -25,11 +25,13 @@ Future<void> main() async {
   final handler = buildHandler(
     SqliteTransactionRepository(db),
     SqliteCategoryRepository(db),
+    readSyncState: () => readSyncState(db),
     apiKey: apiKey,
   );
   final port = int.parse(env['PORT'] ?? '8080');
 
   final server = await shelf_io.serve(handler, InternetAddress.anyIPv4, port);
+  server.autoCompress = true;
 
   Future<void> stop(ProcessSignal signal) async {
     await server.close();
