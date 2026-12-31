@@ -383,11 +383,11 @@ void _runIntegrationSuite(
       expect(byId[groceries.id], 6000);
       expect(byId[transit.id], 1250);
       expect(
-        money.format(totalForCategory(expenses, groceries.id).total),
+        money.format(totalForCategory(expenses, groceries.id, 'USD').total),
         r'$60.00',
       );
       expect(
-        money.format(totalForCategory(expenses, transit.id).total),
+        money.format(totalForCategory(expenses, transit.id, 'USD').total),
         r'$12.50',
       );
     });
