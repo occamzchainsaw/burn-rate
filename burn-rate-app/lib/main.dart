@@ -11,6 +11,7 @@ import 'src/connection.dart';
 import 'src/device.dart';
 import 'src/ledger.dart';
 import 'src/transaction_sheet.dart';
+import 'src/updater.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +35,7 @@ Future<void> main() async {
     BurnRateApp(
       store: store,
       connections: connections,
+      updater: Updater(),
       connection: connection,
       loadError: loadError,
       // On Linux this fails without NetworkManager. Computers can do without:

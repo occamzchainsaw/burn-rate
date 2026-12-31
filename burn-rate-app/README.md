@@ -30,6 +30,7 @@ flutter build apk
 | `lib/src/transaction_sheet.dart` | the form to add and edit, also in the pop-up |
 | `lib/src/theme.dart` | colours, font and shapes |
 | `lib/src/background_sync.dart` | sync on Android while the app is closed |
+| `lib/src/updater.dart` | looks for a newer release |
 | `lib/src/device.dart` | calls to the Kotlin side |
 
 `Ledger` is a `ChangeNotifier`. Pages listen to it and call its methods. It
@@ -62,6 +63,22 @@ QuickAddTile.kt  ──►  QuickAddActivity.kt  ──►  quickAdd() in lib/ma
 
 The pop-up runs in its own Flutter engine and doesn't start the app. It writes
 to the same SQLite file and leaves the sync to Android.
+
+## Updates
+
+```
+Updater  ──►  api.github.com, latest release  ──►  newer?  ──►  "Version 0.4.0 is available"
+                                                                   │ Update
+                        Android's installer  ◄──  BurnRate.apk  ◄──┘
+```
+
+The app asks at its start and then every 6 hours at most. The version comes from
+`--dart-define=APP_VERSION`, which only the build on GitHub sets. An app built
+from the source code never looks for updates.
+
+At the first update Android asks whether Burn Rate may install apps. It refuses
+an APK that is signed with another key, so a self-built app has to be uninstalled
+before a released one can be installed.
 
 ## Tests
 

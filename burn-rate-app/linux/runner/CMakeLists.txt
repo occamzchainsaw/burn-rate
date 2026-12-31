@@ -23,4 +23,9 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
+# Flutter's library has its own code for C++ exceptions, and a plugin's exception
+# then ends the app, for example if there is no keyring. With the system's library
+# loaded first, the plugin catches it.
+target_link_options(${BINARY_NAME} PRIVATE "LINKER:--no-as-needed,-lgcc_s,--as-needed")
+
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

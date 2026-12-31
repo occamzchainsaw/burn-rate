@@ -9,10 +9,12 @@ import 'device.dart';
 import 'dialogs.dart';
 import 'ledger.dart';
 import 'page_body.dart';
+import 'updater.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({
     required this.ledger,
+    required this.updater,
     required this.onConnect,
     this.connection,
     this.storageError,
@@ -20,6 +22,7 @@ class SettingsPage extends StatelessWidget {
   });
 
   final Ledger ledger;
+  final Updater updater;
 
   /// Tests and stores a connection. Throws if either fails.
   final Future<void> Function(Connection connection) onConnect;
@@ -71,6 +74,8 @@ class SettingsPage extends StatelessWidget {
                     ),
                     const Divider(),
                   ],
+                  const SizedBox(height: 20),
+                  _Version(updater),
                 ],
               ],
             ),
@@ -166,6 +171,55 @@ class _SyncStatus extends StatelessWidget {
         : 'on ${DateFormat('d MMMM').format(time)}';
     return '$day at ${DateFormat.Hm().format(time)}';
   }
+}
+
+class _Version extends StatelessWidget {
+  const _Version(this.updater);
+
+  final Updater updater;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: updater,
+    builder: (context, _) {
+      final theme = Theme.of(context);
+      final isBusy = updater.isChecking || updater.progress != null;
+      final status = describeUpdate(updater);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const GroupTitle('Version'),
+          const SizedBox(height: 12),
+          Text(
+            updater.current.isEmpty
+                ? 'Built from the source code'
+                : updater.current,
+            style: theme.textTheme.titleLarge,
+          ),
+          if (status.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              status,
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
+          if (updater.current.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            if (updater.available == null)
+              OutlinedButton(
+                onPressed: isBusy ? null : updater.check,
+                child: const Text('Check for updates'),
+              )
+            else
+              OutlinedButton(
+                onPressed: isBusy ? null : updater.install,
+                child: Text(isAndroid ? 'Update' : 'Download'),
+              ),
+          ],
+        ],
+      );
+    },
+  );
 }
 
 class _ServerForm extends StatefulWidget {

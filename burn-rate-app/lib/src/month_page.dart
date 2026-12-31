@@ -9,6 +9,7 @@ import 'ledger.dart';
 import 'page_body.dart';
 import 'theme.dart';
 import 'transaction_sheet.dart';
+import 'updater.dart';
 
 /// The summary and the bars are in this currency. Amounts in others are shown
 /// next to it, never converted.
@@ -17,11 +18,13 @@ const mainCurrency = 'PLN';
 class MonthPage extends StatelessWidget {
   const MonthPage({
     required this.ledger,
+    required this.updater,
     required this.openSettings,
     super.key,
   });
 
   final Ledger ledger;
+  final Updater updater;
   final void Function(BuildContext context) openSettings;
 
   void _showMonth(int offset) => ledger.showMonth(
@@ -50,12 +53,14 @@ class MonthPage extends StatelessWidget {
                         ],
                       ),
                     ),
+                    SliverToBoxAdapter(child: _UpdateNotice(updater)),
                     SliverToBoxAdapter(child: _Notice(ledger)),
                     SliverPadding(
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
                       sliver: _TransactionList(ledger),
                     ),
                   ] else ...[
+                    SliverToBoxAdapter(child: _UpdateNotice(updater)),
                     SliverToBoxAdapter(child: _Notice(ledger)),
                     if (!ledger.isSyncing)
                       const SliverFillRemaining(
@@ -342,33 +347,88 @@ class _Notice extends StatelessWidget {
       final error => (describeError(error), null),
     };
     if (text == null) return const SizedBox(height: 16);
-
     final colors = BurnRateColors.of(context);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: colors.warning,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: IconTheme(
-        data: IconThemeData(color: colors.onWarning),
-        child: Row(
-          spacing: 12,
-          children: [
-            const Icon(Icons.cloud_off_outlined, size: 22),
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(fontSize: 15, color: colors.onWarning),
-              ),
-            ),
-            ?action,
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: _Banner(
+        background: colors.warning,
+        foreground: colors.onWarning,
+        icon: Icons.cloud_off_outlined,
+        text: text,
+        action: action,
       ),
     );
   }
+}
+
+/// Offers a newer version of the app.
+class _UpdateNotice extends StatelessWidget {
+  const _UpdateNotice(this.updater);
+
+  final Updater updater;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: updater,
+    builder: (context, _) {
+      final release = updater.available;
+      if (release == null) return const SizedBox.shrink();
+      return _Banner(
+        background: BurnRateColors.of(context).key,
+        foreground: Theme.of(context).colorScheme.onSurface,
+        icon: Icons.download_outlined,
+        text: describeUpdate(updater),
+        action: updater.progress == null
+            ? TextButton(
+                onPressed: updater.install,
+                child: Text(isAndroid ? 'Update' : 'Download'),
+              )
+            : null,
+      );
+    },
+  );
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner({
+    required this.background,
+    required this.foreground,
+    required this.icon,
+    required this.text,
+    required this.action,
+  });
+
+  final Color background;
+  final Color foreground;
+  final IconData icon;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: IconTheme(
+      data: IconThemeData(color: foreground),
+      child: Row(
+        spacing: 12,
+        children: [
+          Icon(icon, size: 22),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 15, color: foreground),
+            ),
+          ),
+          ?action,
+        ],
+      ),
+    ),
+  );
 }
 
 class _TransactionList extends StatelessWidget {

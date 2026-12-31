@@ -2,11 +2,14 @@ package io.github.occamzchainsaw.burnrate
 
 import android.app.StatusBarManager
 import android.content.ComponentName
+import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 /** The channel to `AndroidHost` in lib/src/device.dart */
 const val HOST_CHANNEL = "burn_rate/host"
@@ -18,9 +21,22 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "offerTile" -> offerTile(result)
+                    "installApk" -> {
+                        installApk(File(call.arguments<String>()!!))
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun installApk(apk: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+        startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        )
     }
 
     /** Answers with the name of a `TileOffer`. */
@@ -46,3 +62,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 }
+
+/** Lets Android's installer read the downloaded update, and nothing else. */
+class UpdateProvider : FileProvider()

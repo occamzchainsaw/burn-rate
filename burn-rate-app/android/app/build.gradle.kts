@@ -28,11 +28,23 @@ android {
         versionName = flutter.versionName
     }
 
+    // Set by the release build on GitHub. Without it, a build is signed with the debug key of
+    // the machine that makes it, and Android won't install it over a released version.
+    val keystore = System.getenv("ANDROID_KEYSTORE_FILE")
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = "app"
+                keyPassword = storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Signed with the debug key of the machine that builds it. Fine for installing
-            // the APK directly, but a store needs its own signing config.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
         }
     }
 }

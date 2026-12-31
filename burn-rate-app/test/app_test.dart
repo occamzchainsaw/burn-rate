@@ -4,6 +4,7 @@ import 'package:burn_rate_app/src/app.dart';
 import 'package:burn_rate_app/src/connection.dart';
 import 'package:burn_rate_app/src/ledger.dart';
 import 'package:burn_rate_app/src/transaction_sheet.dart';
+import 'package:burn_rate_app/src/updater.dart';
 import 'package:burn_rate_core/burn_rate_core.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -12,6 +13,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'fake_github.dart';
 import 'fake_server.dart';
 
 /// Amounts are formatted with no-break spaces.
@@ -46,12 +48,17 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  Future<void> start(WidgetTester tester, {Connection? connection}) async {
+  Future<void> start(
+    WidgetTester tester, {
+    Connection? connection,
+    Updater? updater,
+  }) async {
     usePhone(tester);
     await tester.pumpWidget(
       BurnRateApp(
         store: store,
         connections: const ConnectionStore(),
+        updater: updater ?? Updater(current: ''),
         connection: connection,
         createClient: server.connect,
         networkChanges: network.stream,
@@ -376,6 +383,42 @@ void main() {
         ('Salary', TransactionType.income),
       ],
     );
+  });
+
+  testWidgets('offers a newer version and installs it', (tester) async {
+    final github = FakeGitHub(version: '0.4.0');
+    final updater = github.updater(current: '0.3.0');
+    addTearDown(updater.dispose);
+    await start(tester, connection: testConnection, updater: updater);
+    expect(find.text('Version 0.4.0 is available.'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Update'));
+      await updater.finished;
+    });
+    await tester.pumpAndSettle();
+    expect(github.installed, [FakeGitHub.apk]);
+
+    github.version = '0.3.0';
+    await tap(tester, find.byTooltip('Settings'));
+    await tester.scrollUntilVisible(
+      find.text('Version'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('0.3.0'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Update'), findsOneWidget);
+  });
+
+  testWidgets('a build from the source code never looks for updates', (
+    tester,
+  ) async {
+    final github = FakeGitHub(version: '0.4.0');
+    final updater = github.updater(current: '');
+    addTearDown(updater.dispose);
+    await start(tester, connection: testConnection, updater: updater);
+    expect(github.requests, isEmpty);
+    expect(find.textContaining('is available'), findsNothing);
   });
 
   testWidgets('the pop-up stores a transaction and says so', (tester) async {

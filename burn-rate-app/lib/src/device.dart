@@ -40,6 +40,10 @@ abstract final class AndroidHost {
     (await _channel.invokeMethod<String>('offerTile'))!,
   );
 
+  /// Hands a downloaded APK to Android's installer, which asks the user.
+  static Future<void> installApk(String path) =>
+      _channel.invokeMethod<void>('installApk', path);
+
   /// Closes the quick-add pop-up. [message] stays visible for a moment.
   static Future<void> closeQuickAdd({String? message}) =>
       _channel.invokeMethod<void>('closeQuickAdd', message);

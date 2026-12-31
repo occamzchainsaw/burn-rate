@@ -8,6 +8,7 @@ import 'ledger.dart';
 import 'month_page.dart';
 import 'settings_page.dart';
 import 'theme.dart';
+import 'updater.dart';
 
 typedef ClientFactory = BurnRateClient Function(Connection connection);
 
@@ -18,6 +19,7 @@ class BurnRateApp extends StatefulWidget {
   const BurnRateApp({
     required this.store,
     required this.connections,
+    required this.updater,
     this.connection,
     this.loadError,
     this.createClient = httpClient,
@@ -27,6 +29,7 @@ class BurnRateApp extends StatefulWidget {
 
   final LocalStore store;
   final ConnectionStore connections;
+  final Updater updater;
 
   /// Null until the user has entered one
   final Connection? connection;
@@ -60,7 +63,11 @@ class _BurnRateAppState extends State<BurnRateApp> {
     // The quick-add pop-up may have saved something meanwhile.
     _lifecycle = AppLifecycleListener(onResume: _refresh);
     _networkChanges = widget.networkChanges.listen((_) => _ledger.sync());
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _ledger.sync());
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      _ledger.sync();
+      widget.updater.checkIfDue();
+    });
+    widget.updater.checkIfDue();
   }
 
   @override
@@ -76,6 +83,7 @@ class _BurnRateAppState extends State<BurnRateApp> {
   void _refresh() {
     _ledger.reload();
     _ledger.sync();
+    widget.updater.checkIfDue();
   }
 
   void _use(Connection connection) {
@@ -99,6 +107,7 @@ class _BurnRateAppState extends State<BurnRateApp> {
 
   Widget _settings() => SettingsPage(
     ledger: _ledger,
+    updater: widget.updater,
     onConnect: _connect,
     connection: _connection,
     storageError: widget.loadError,
@@ -110,6 +119,7 @@ class _BurnRateAppState extends State<BurnRateApp> {
         ? _settings()
         : MonthPage(
             ledger: _ledger,
+            updater: widget.updater,
             openSettings: (context) =>
                 Navigator.of(context)
                     .push(MaterialPageRoute<void>(builder: (_) => _settings())),
