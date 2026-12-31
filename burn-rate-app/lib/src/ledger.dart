@@ -1,11 +1,15 @@
 import 'package:burn_rate_core/burn_rate_core.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
-/// All categories and the transactions of one month, as this device has them.
+import 'device.dart';
+
+/// All categories, and the transactions of a month or of what the user has
+/// filtered, as this device has them.
 /// Changes are stored here first and then synced with the server.
 class Ledger extends ChangeNotifier {
   Ledger(this._store, {required DateTime month, this._client})
-    : _month = _firstDay(month) {
+    : _from = _firstDay(month),
+      _to = _lastDay(month) {
     _read();
   }
 
@@ -14,8 +18,31 @@ class Ledger extends ChangeNotifier {
   /// Null until the user has entered a server
   BurnRateClient? _client;
 
-  DateTime get month => _month;
-  DateTime _month;
+  /// The first day that is shown
+  DateTime get from => _from;
+  DateTime _from;
+
+  /// The last day that is shown
+  DateTime get to => _to;
+  DateTime _to;
+
+  /// Whether exactly one month is shown
+  bool get isMonth => _from == _firstDay(_from) && _to == _lastDay(_from);
+
+  /// Ids of the shown categories. Empty stands for all.
+  Set<String> get categoryIds => _categoryIds;
+  Set<String> _categoryIds = const {};
+
+  bool get isFiltered => !isMonth || _categoryIds.isNotEmpty;
+
+  /// The next month to go back to. Months without any of the shown categories
+  /// are left out, except the current one.
+  DateTime? get previousMonth => _previousMonth;
+  DateTime? _previousMonth;
+
+  /// Like [previousMonth], in the other direction
+  DateTime? get nextMonth => _nextMonth;
+  DateTime? _nextMonth;
 
   /// Sorted by name
   List<Category> get categories => _categories;
@@ -66,9 +93,35 @@ class Ledger extends ChangeNotifier {
     });
   }
 
-  void showMonth(DateTime month) {
-    _month = _firstDay(month);
+  /// The dates that can be filtered: all months from the oldest to the newest
+  /// transaction, the current month and what is shown.
+  ({DateTime first, DateTime last}) get allDates {
+    final months = [..._store.months(), today(), _from, _to]..sort();
+    return (first: _firstDay(months.first), last: _lastDay(months.last));
+  }
+
+  /// Shows the month that [day] is in.
+  void showMonth(DateTime day) => filter(
+    from: _firstDay(day),
+    to: _lastDay(day),
+    categoryIds: _categoryIds,
+  );
+
+  void filter({
+    required DateTime from,
+    required DateTime to,
+    required Set<String> categoryIds,
+  }) {
+    _from = from;
+    _to = to;
+    _categoryIds = categoryIds;
     reload();
+  }
+
+  /// Shows all categories, and a whole month again.
+  void clearFilter() {
+    _categoryIds = const {};
+    showMonth(_to);
   }
 
   /// Reads the store again, which others may have changed.
@@ -80,18 +133,37 @@ class Ledger extends ChangeNotifier {
 
   void _read() {
     _categories = _store.categories();
+    // Another device may have deleted some of them.
+    _categoryIds = {
+      for (final category in _categories)
+        if (_categoryIds.contains(category.id)) category.id,
+    };
     _transactions = _store.transactions(
-      from: _month,
-      to: DateTime.utc(_month.year, _month.month + 1, 0),
+      from: _from,
+      to: _to,
+      categoryIds: _categoryIds,
     );
+    final months = [
+      ..._store.months(categoryIds: _categoryIds),
+      _firstDay(today()),
+    ]..sort();
+    _previousMonth = months.where((m) => m.isBefore(_from)).lastOrNull;
+    _nextMonth = months.where((m) => m.isAfter(_to)).firstOrNull;
     _pendingIds = {for (final change in _store.pendingChanges()) change.id};
   }
 
-  /// Creates a transaction, or replaces the one with [id]. Then shows the
-  /// month it belongs to.
+  /// Creates a transaction, or replaces the one with [id]. If the filter or
+  /// another month would hide it, shows its month without the filter.
   void saveTransaction(TransactionDraft draft, {String? id}) {
     _store.saveTransaction(draft, id: id);
-    showMonth(draft.date);
+    if (_categoryIds.isNotEmpty && !_categoryIds.contains(draft.categoryId)) {
+      _categoryIds = const {};
+    }
+    if (draft.date.isBefore(_from) || draft.date.isAfter(_to)) {
+      showMonth(draft.date);
+    } else {
+      reload();
+    }
     sync();
   }
 
@@ -175,4 +247,7 @@ class Ledger extends ChangeNotifier {
 
   static DateTime _firstDay(DateTime date) =>
       DateTime.utc(date.year, date.month);
+
+  static DateTime _lastDay(DateTime date) =>
+      DateTime.utc(date.year, date.month + 1, 0);
 }
