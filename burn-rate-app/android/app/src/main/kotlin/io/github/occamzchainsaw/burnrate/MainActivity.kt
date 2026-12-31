@@ -35,7 +35,10 @@ class MainActivity : FlutterActivity() {
         startActivity(
             Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                // In its own task. Otherwise the installer would still cover the app later.
+                .addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK,
+                ),
         )
     }
 

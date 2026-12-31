@@ -173,6 +173,11 @@ try:
     tap("^Update$", seconds=120, app="packageinstaller")
     installed = lambda: f"versionName={VERSION}\n" in shell("dumpsys", "package", PACKAGE).replace("\r", "")
     wait_until(f"version {VERSION} is installed", 60, installed)
+    tap("^Open$", app="packageinstaller")
+    wait_for("No transactions this month", seconds=90)
+    if any("is available" in text for text, *_ in screen()):
+        fail("The new version still offers an update")
+    print("ok: the new version starts", flush=True)
 
     print("## The tile, with the app closed", flush=True)
     shell("cmd", "statusbar", "add-tile", TILE)
