@@ -11,7 +11,7 @@ TILE = f"{PACKAGE}/.QuickAddTile"
 KEY = secrets.token_hex(32)
 SERVER = "http://127.0.0.1:8080"
 # The lines of the phone's log that say something about a failure
-LOGGED = r"burnrate|burn-rate|INSTALL_|PackageInstaller|InstallInstalling|START u0|AndroidRuntime: [^>US]|WM-|flutter"
+LOGGED = r" E AndroidRuntime| flutter | WM-|START u0|INSTALL_|PackageInstaller"
 
 
 def run(*command):
@@ -170,16 +170,8 @@ try:
     picture("update")
     tap("^Update$")
     tap("^Update$", seconds=120, app="packageinstaller")
-    time.sleep(5)
-    print("After the tap on Update:", *map(repr, screen()), sep="\n", flush=True)
     installed = lambda: f"versionName={VERSION}\n" in shell("dumpsys", "package", PACKAGE).replace("\r", "")
-    try:
-        wait_until(f"version {VERSION} is installed", 60, installed)
-    except SystemExit:
-        print(re.findall(r"(?:versionCode|versionName|signatures|installer\w*|initiating\w*)=.*", shell("dumpsys", "package", PACKAGE)))
-        direct = subprocess.run(["adb", "install", "-r", f"{FILES}/BurnRate.apk"], capture_output=True, text=True)
-        print("The same file with adb:", direct.stdout, direct.stderr, flush=True)
-        raise
+    wait_until(f"version {VERSION} is installed", 60, installed)
 
     print("## The tile, with the app closed", flush=True)
     shell("cmd", "statusbar", "add-tile", TILE)

@@ -51,21 +51,25 @@ jobs:
     env:
       VERSION: ${{ needs.test.outputs.version }}
       CODE: ${{ needs.test.outputs.code }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_PASSWORD || 'throwaway' }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/flutter
-      - name: Get the release key
-        if: github.ref_type == 'tag'
+      - name: Get the key
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
         run: |
-          [ -n "$KEYSTORE" ] || { echo "The secret ANDROID_KEYSTORE is missing"; exit 1; }
-          base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.keystore"
-          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          file=$RUNNER_TEMP/release.keystore
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ -n "$KEYSTORE" ] || { echo "The secret ANDROID_KEYSTORE is missing"; exit 1; }
+            base64 -d <<< "$KEYSTORE" > "$file"
+          else
+            # Without a key, each of the two builds below would get another one, and Android refuses the update.
+            keytool -genkeypair -keystore "$file" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias app -keyalg RSA -keysize 2048 -dname "CN=Test"
+          fi
+          echo "ANDROID_KEYSTORE_FILE=$file" >> "$GITHUB_ENV"
       - name: Build the APK
         working-directory: burn-rate-app
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           mkdir ../apk ../old
           flutter build apk --release --build-name=$VERSION --build-number=$CODE --dart-define=APP_VERSION=$VERSION
@@ -76,11 +80,10 @@ jobs:
           mv build/app/outputs/flutter-apk/app-release.apk ../old/old.apk
       - run: |
           tools=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          # Android installs an update only if both have the same key.
-          for apk in apk/BurnRate.apk old/old.apk; do
-            $tools/aapt2 dump badging $apk | head -1
-            $tools/apksigner verify --print-certs $apk | grep SHA-256
-          done
+          $tools/aapt2 dump badging apk/BurnRate.apk | head -1
+          key() { $tools/apksigner verify --print-certs "$1" | grep SHA-256; }
+          key apk/BurnRate.apk
+          [ "$(key apk/BurnRate.apk)" = "$(key old/old.apk)" ] || { echo "The two APKs have different keys"; exit 1; }
       - uses: actions/upload-artifact@v7
         with: { name: release-android, path: apk, if-no-files-found: error }
       - uses: actions/upload-artifact@v7
