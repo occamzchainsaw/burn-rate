@@ -76,8 +76,11 @@ jobs:
           mv build/app/outputs/flutter-apk/app-release.apk ../old/old.apk
       - run: |
           tools=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          $tools/apksigner verify --print-certs apk/BurnRate.apk
-          $tools/aapt2 dump badging apk/BurnRate.apk | head -5
+          # Android installs an update only if both have the same key.
+          for apk in apk/BurnRate.apk old/old.apk; do
+            $tools/aapt2 dump badging $apk | head -1
+            $tools/apksigner verify --print-certs $apk | grep SHA-256
+          done
       - uses: actions/upload-artifact@v7
         with: { name: release-android, path: apk, if-no-files-found: error }
       - uses: actions/upload-artifact@v7
