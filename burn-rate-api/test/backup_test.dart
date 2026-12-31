@@ -37,6 +37,61 @@ void main() {
     expect(categories.single.name, 'Food');
   });
 
+  group('an older database', () {
+    const path = '/older.db';
+
+    // Schema 2 is what schema 3 starts from.
+    void makeOlder() {
+      final older = sqlite3.open('${dir.path}$path');
+      older.execute('''
+        CREATE TABLE categories (id TEXT, name TEXT, type TEXT);
+        CREATE TABLE transactions (id TEXT);
+        INSERT INTO categories VALUES ('a', 'Food', 'expense');
+        PRAGMA user_version = 2;
+      ''');
+      older.close();
+    }
+
+    test('is copied before it is brought up to date', () {
+      makeOlder();
+      final upgraded = openDatabase('${dir.path}$path', backups: backups());
+      addTearDown(upgraded.close);
+      expect(upgraded.userVersion, schemaVersion);
+
+      expect(names(), ['burn_rate-schema-2.db']);
+      final copy = sqlite3.open('${backups().path}/burn_rate-schema-2.db');
+      addTearDown(copy.close);
+      expect(copy.userVersion, 2);
+      expect(copy.select('SELECT name FROM categories').single['name'], 'Food');
+    });
+
+    test('stays as it is when the copy fails', () {
+      makeOlder();
+      final notADirectory = File('${dir.path}/file')..createSync();
+      expect(
+        () => openDatabase(
+          '${dir.path}$path',
+          backups: Directory(notADirectory.path),
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      final untouched = sqlite3.open('${dir.path}$path');
+      addTearDown(untouched.close);
+      expect(untouched.userVersion, 2);
+    });
+  });
+
+  test('a new or current database needs no copy', () {
+    openDatabase('${dir.path}/new.db', backups: backups()).close();
+    openDatabase('${dir.path}/new.db', backups: backups()).close();
+    expect(backups().existsSync(), isFalse);
+  });
+
+  test('a database from a newer server is refused', () {
+    db.execute('PRAGMA user_version = ${schemaVersion + 1}');
+    expect(() => openDatabase('${dir.path}/burn_rate.db'), throwsStateError);
+  });
+
   test('keeps the first backup of a day', () {
     backUpDaily(db, backups(), today: DateTime(2026, 11, 27));
     final file = File('${backups().path}/burn_rate-2026-11-27.db');

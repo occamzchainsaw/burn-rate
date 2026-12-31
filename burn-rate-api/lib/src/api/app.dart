@@ -31,6 +31,7 @@ Handler buildHandler(
   var pipeline = const Pipeline();
   if (logging) pipeline = pipeline.addMiddleware(logRequests());
   return pipeline
+      .addMiddleware(sendApiVersion())
       .addMiddleware(apiKeyAuth(apiKey))
       .addMiddleware(errorHandler())
       .addHandler(router.call);

@@ -7,11 +7,11 @@ import 'package:test/test.dart';
 
 void main() {
   group('openDatabase', () {
-    test('initializes schema, sets userVersion = 3, and enables foreign keys', () {
+    test('initializes schema, sets userVersion, and enables foreign keys', () {
       final db = openDatabase(':memory:');
       addTearDown(db.close);
 
-      expect(db.userVersion, 3);
+      expect(db.userVersion, schemaVersion);
       final fk = db.select('PRAGMA foreign_keys');
       expect(fk.single.values.single, 1);
 
@@ -52,7 +52,7 @@ void main() {
 
         final db2 = openDatabase(dbPath);
         addTearDown(db2.close);
-        expect(db2.userVersion, 3);
+        expect(db2.userVersion, schemaVersion);
 
         final categories2 = SqliteCategoryRepository(db2);
         final transactions2 = SqliteTransactionRepository(db2);
@@ -99,7 +99,7 @@ void main() {
         final db = openDatabase(dbPath);
         addTearDown(db.close);
 
-        expect(db.userVersion, 3);
+        expect(db.userVersion, schemaVersion);
         expect(
           [
             for (final row in db.select(

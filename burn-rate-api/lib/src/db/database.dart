@@ -1,8 +1,28 @@
+import 'dart:io';
+
 import 'package:sqlite3/sqlite3.dart';
 import 'package:uuid/uuid.dart';
 
-Database openDatabase(String path) {
+import 'backup.dart';
+
+/// The user_version after the last step of [_migrate]
+const schemaVersion = 3;
+
+/// Opens or creates the database and brings an older one up to date. Before
+/// that, a copy of the older one goes to [backups].
+Database openDatabase(String path, {Directory? backups}) {
   final db = path == ':memory:' ? sqlite3.openInMemory() : sqlite3.open(path);
+  final version = db.userVersion;
+  if (version > schemaVersion) {
+    db.close();
+    throw StateError(
+      'The database is from a newer version of the server (schema $version, '
+      'this server knows $schemaVersion)',
+    );
+  }
+  if (backups != null && version > 0 && version < schemaVersion) {
+    backUpBeforeUpgrade(db, backups);
+  }
   db.execute('PRAGMA foreign_keys = ON');
   _migrate(db);
   return db;

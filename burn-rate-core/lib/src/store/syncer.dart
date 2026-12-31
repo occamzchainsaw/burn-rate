@@ -24,8 +24,9 @@ class Syncer {
   /// then is tried again at the next sync.
   static const _maxRounds = 5;
 
-  /// Throws an [ApiException], [ApiConnectionException] or
-  /// [OtherDatabaseException]. Changes that weren't sent stay pending.
+  /// Throws an [ApiException], [ApiConnectionException],
+  /// [ServerTooOldException] or [OtherDatabaseException]. Changes that weren't
+  /// sent stay pending.
   Future<void> sync() async {
     await _pull();
     if (_store.pendingChanges().isNotEmpty) {

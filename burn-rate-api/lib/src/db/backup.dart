@@ -13,16 +13,10 @@ void backUpDaily(
   required DateTime today,
   int keep = 30,
 }) {
-  directory.createSync(recursive: true);
-
   final target = File('${directory.path}/burn_rate-${formatDate(today)}.db');
   if (target.existsSync()) return;
 
-  // Written under another name first, so an interrupted backup never counts.
-  final partial = File('${target.path}.partial');
-  if (partial.existsSync()) partial.deleteSync();
-  db.execute('VACUUM INTO ?', [partial.path]);
-  partial.renameSync(target.path);
+  _copy(db, target);
 
   final backups = [
     for (final file in directory.listSync().whereType<File>())
@@ -31,4 +25,20 @@ void backUpDaily(
   for (final old in backups.skip(keep)) {
     old.deleteSync();
   }
+}
+
+/// Keeps a copy that the previous version of the server can still read. It is
+/// never deleted.
+void backUpBeforeUpgrade(Database db, Directory directory) => _copy(
+  db,
+  File('${directory.path}/burn_rate-schema-${db.userVersion}.db'),
+);
+
+void _copy(Database db, File target) {
+  target.parent.createSync(recursive: true);
+  // Written under another name first, so an interrupted backup never counts.
+  final partial = File('${target.path}.partial');
+  if (partial.existsSync()) partial.deleteSync();
+  db.execute('VACUUM INTO ?', [partial.path]);
+  partial.renameSync(target.path);
 }

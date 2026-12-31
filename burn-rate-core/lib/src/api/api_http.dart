@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:burn_rate_shared/burn_rate_shared.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/api_exception.dart';
@@ -54,19 +55,24 @@ class ApiHttp {
       throw ApiConnectionException('Request failed: $e');
     }
 
+    // For example, Tailscale answers by itself while the server is down.
+    final serverVersion = int.tryParse(
+      response.headers[apiVersionHeader] ?? '',
+    );
+    if (serverVersion == null) {
+      throw ApiConnectionException(
+        'HTTP ${response.statusCode}, but not from a Burn Rate server',
+      );
+    }
+    if (serverVersion < apiVersion) throw const ServerTooOldException();
+
     final isOk = response.statusCode >= 200 && response.statusCode <= 299;
     if (!isOk && response.statusCode != 304) {
       throw ApiException(response.statusCode, _errorMessage(response));
     }
 
     if (response.body.isEmpty) return null;
-    try {
-      return jsonDecode(response.body);
-    } on FormatException {
-      throw const ApiConnectionException(
-        'The response is not JSON. Is this the Burn Rate server?',
-      );
-    }
+    return jsonDecode(response.body);
   }
 
   String _errorMessage(http.Response response) {

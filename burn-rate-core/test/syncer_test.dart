@@ -323,7 +323,11 @@ void main() {
       Uri.parse('https://server.test'),
       apiKey: 'wrong',
       httpClient: MockClient(
-        (_) async => http.Response('{"error": "Unauthorised"}', 401),
+        (_) async => http.Response(
+          '{"error": "Unauthorised"}',
+          401,
+          headers: {apiVersionHeader: '$apiVersion'},
+        ),
       ),
     );
     await expectLater(

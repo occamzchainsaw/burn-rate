@@ -14,12 +14,17 @@ Future<void> main() async {
     exit(1);
   }
 
-  final db = openDatabase(env['BURN_RATE_DB'] ?? 'burn_rate.db');
-
-  final backupDir = env['BURN_RATE_BACKUP_DIR'];
-  if (backupDir != null) {
-    _backUp(db, backupDir);
-    Timer.periodic(const Duration(hours: 1), (_) => _backUp(db, backupDir));
+  final backups = switch (env['BURN_RATE_BACKUP_DIR']) {
+    null => null,
+    final path => Directory(path),
+  };
+  final db = openDatabase(
+    env['BURN_RATE_DB'] ?? 'burn_rate.db',
+    backups: backups,
+  );
+  if (backups != null) {
+    _backUp(db, backups);
+    Timer.periodic(const Duration(hours: 1), (_) => _backUp(db, backups));
   }
 
   final handler = buildHandler(
@@ -43,13 +48,17 @@ Future<void> main() async {
   // A container's main process ignores SIGTERM unless it handles it.
   if (!Platform.isWindows) ProcessSignal.sigterm.watch().listen(stop);
 
-  print('Listening on http://${server.address.address}:${server.port}');
+  final version = env['BURN_RATE_VERSION'] ?? 'development';
+  print(
+    'Burn Rate $version. '
+    'Listening on http://${server.address.address}:${server.port}',
+  );
 }
 
 /// A failed backup must not take the server down.
-void _backUp(Database db, String directory) {
+void _backUp(Database db, Directory directory) {
   try {
-    backUpDaily(db, Directory(directory), today: DateTime.now());
+    backUpDaily(db, directory, today: DateTime.now());
   } on Exception catch (e) {
     stderr.writeln('Backup failed: $e');
   }
