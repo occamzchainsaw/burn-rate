@@ -13,6 +13,7 @@ void main() {
     return (
       api.InMemoryTransactionRepository(),
       api.InMemoryCategoryRepository(),
+      () => const api.SyncState('test', 1),
       () {},
     );
   });
@@ -22,6 +23,7 @@ void main() {
     return (
       api.SqliteTransactionRepository(db),
       api.SqliteCategoryRepository(db),
+      () => api.readSyncState(db),
       db.close,
     );
   });
@@ -50,6 +52,7 @@ void _runIntegrationSuite(
   (
     api.TransactionRepository,
     api.CategoryRepository,
+    api.SyncState Function() readSyncState,
     FutureOr<void> Function() dispose,
   )
   Function()
@@ -62,11 +65,13 @@ void _runIntegrationSuite(
     late FutureOr<void> Function() disposeRepos;
 
     setUp(() async {
-      final (transactionsRepo, categoriesRepo, dispose) = createRepos();
+      final (transactionsRepo, categoriesRepo, readSyncState, dispose) =
+          createRepos();
       disposeRepos = dispose;
       final handler = api.buildHandler(
         transactionsRepo,
         categoriesRepo,
+        readSyncState: readSyncState,
         apiKey: _validApiKey,
         logging: false,
       );
@@ -140,7 +145,7 @@ void _runIntegrationSuite(
       );
       expect(incomes.map((c) => c.id), [salary.id]);
 
-      final updated = await client.categories.replace(
+      final updated = await client.categories.put(
         food.id,
         const CategoryDraft(name: 'Supermarket', type: TransactionType.expense),
       );
@@ -219,7 +224,7 @@ void _runIntegrationSuite(
       );
       expect(byType.map((t) => t.id), [t1.id]);
 
-      final replaced = await client.transactions.replace(
+      final replaced = await client.transactions.put(
         t3.id,
         TransactionDraft(
           type: TransactionType.expense,
@@ -307,7 +312,7 @@ void _runIntegrationSuite(
       );
 
       // Rename still works while transactions reference the category
-      final renamed = await client.categories.replace(
+      final renamed = await client.categories.put(
         expenseCat.id,
         const CategoryDraft(name: 'Cafes', type: TransactionType.expense),
       );
@@ -315,7 +320,7 @@ void _runIntegrationSuite(
 
       // Changing category type with dependent transactions -> 409
       await expectLater(
-        () => client.categories.replace(
+        () => client.categories.put(
           expenseCat.id,
           const CategoryDraft(name: 'Cafes', type: TransactionType.income),
         ),

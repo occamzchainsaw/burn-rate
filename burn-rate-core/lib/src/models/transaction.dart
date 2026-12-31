@@ -46,6 +46,15 @@ class Transaction {
   final DateTime date;
   final String? note;
 
+  TransactionDraft get draft => TransactionDraft(
+    type: type,
+    amount: amount,
+    currency: currency,
+    categoryId: categoryId,
+    date: date,
+    note: note,
+  );
+
   factory Transaction.fromJson(Map<String, Object?> json) => Transaction(
     id: json['id'] as String,
     type: TransactionType.parse(json['type']),

@@ -41,7 +41,8 @@ class TransactionsClient {
     return Transaction.fromJson(json as Map<String, dynamic>);
   }
 
-  Future<Transaction> replace(String id, TransactionDraft draft) async {
+  /// Replaces the transaction with [id], or creates it.
+  Future<Transaction> put(String id, TransactionDraft draft) async {
     final json = await _http.send('PUT', '$_path/$id', body: draft.toJson());
     return Transaction.fromJson(json as Map<String, dynamic>);
   }

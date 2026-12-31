@@ -42,7 +42,7 @@ void main() {
       await client.categories.create(
         const CategoryDraft(name: 'Food', type: TransactionType.expense),
       );
-      await client.categories.replace(
+      await client.categories.put(
         'c-1',
         const CategoryDraft(name: 'Food', type: TransactionType.expense),
       );
@@ -130,7 +130,7 @@ void main() {
         );
         expect(created.id, 'c-2');
 
-        final replaced = await client.categories.replace(
+        final replaced = await client.categories.put(
           'c-2',
           const CategoryDraft(name: 'Dining', type: TransactionType.expense),
         );
@@ -206,7 +206,7 @@ void main() {
       );
       await client.transactions.create(draft);
       await client.transactions.getById('t-1');
-      await client.transactions.replace('t-1', draft);
+      await client.transactions.put('t-1', draft);
       await client.transactions.delete('t-1');
 
       expect(calls[0].$2.queryParameters, {

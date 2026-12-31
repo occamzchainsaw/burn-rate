@@ -20,10 +20,12 @@ class ApiHttp {
 
   void close() => _http.close();
 
+  /// The decoded JSON body, or null if there is none.
   Future<Object?> send(
     String method,
     String path, {
     Map<String, String> query = const {},
+    Map<String, String> headers = const {},
     Object? body,
   }) async {
     final Uri url = _baseUrl.replace(
@@ -31,7 +33,7 @@ class ApiHttp {
       queryParameters: query.isEmpty ? null : query,
     );
 
-    final request = http.Request(method, url);
+    final request = http.Request(method, url)..headers.addAll(headers);
     if (apiKey.isNotEmpty) {
       request.headers['authorization'] = 'Bearer $apiKey';
     }
@@ -52,7 +54,8 @@ class ApiHttp {
       throw ApiConnectionException('Request failed: $e');
     }
 
-    if (response.statusCode < 200 || response.statusCode > 299) {
+    final isOk = response.statusCode >= 200 && response.statusCode <= 299;
+    if (!isOk && response.statusCode != 304) {
       throw ApiException(response.statusCode, _errorMessage(response));
     }
 
