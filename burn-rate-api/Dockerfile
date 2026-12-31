@@ -19,6 +19,12 @@ COPY --from=build /runtime/ /
 COPY --from=build /src/burn-rate-api/output/bundle/ /app/
 COPY --from=build --chown=1000:1000 /data /data
 
+# Links the image to the repository on GitHub.
+LABEL org.opencontainers.image.source=https://github.com/occamzchainsaw/burn-rate
+
+ARG VERSION=development
+ENV BURN_RATE_VERSION=$VERSION
+
 USER 1000
 ENV BURN_RATE_DB=/data/burn_rate.db
 ENV BURN_RATE_BACKUP_DIR=/data/backups

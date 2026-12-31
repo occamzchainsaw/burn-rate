@@ -2,10 +2,7 @@ name: burn-rate
 
 services:
   api:
-    build:
-      context: .
-      dockerfile: burn-rate-api/Dockerfile
-    image: burn-rate-api
+    image: ghcr.io/occamzchainsaw/burn-rate:${BURN_RATE_VERSION:-latest}
     restart: unless-stopped
     environment:
       BURN_RATE_API_KEY: ${BURN_RATE_API_KEY:?Set it in .env, see burn-rate-api/README.md}

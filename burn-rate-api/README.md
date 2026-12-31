@@ -15,9 +15,20 @@ BURN_RATE_API_KEY='dev-key-not-secret-0000000000000' dart run bin/server.dart
 | `BURN_RATE_BACKUP_DIR` | none | turns on daily backups, the newest 30 are kept |
 | `PORT` | `8080` | |
 
+To try the Docker image without a release, build it in the repository root:
+
+```bash
+docker build -f burn-rate-api/Dockerfile -t ghcr.io/occamzchainsaw/burn-rate . && docker compose up -d
+```
+
 ## Deploy with Docker
 
-Run these in the repository root on the server.
+The server needs only [compose.yaml](../compose.yaml), in a folder of its own,
+and a file `.env` next to it:
+
+```bash
+mkdir burn-rate && cd burn-rate && curl -fsSLO https://raw.githubusercontent.com/occamzchainsaw/burn-rate/main/compose.yaml
+```
 
 Create the API key. The app asks for the same key.
 
@@ -25,10 +36,16 @@ Create the API key. The app asks for the same key.
 echo "BURN_RATE_API_KEY=$(openssl rand -hex 32)" > .env && chmod 600 .env
 ```
 
-Build and start. Run it again after `git pull` to update.
+Start it:
 
 ```bash
-docker compose up -d --build
+docker compose up -d
+```
+
+Update it:
+
+```bash
+docker compose pull && docker compose up -d
 ```
 
 The container restarts with Docker and keeps its data in the volume
@@ -42,18 +59,14 @@ With [Tailscale](https://tailscale.com/docs/reference/tailscale-cli/serve) on
 the server, this makes it available over HTTPS to your own devices only:
 
 ```bash
-sudo tailscale serve --bg 8080
+sudo tailscale serve --bg --https=8444 8080
 ```
 
-This takes over port 443 of the server's Tailscale address. If
-`tailscale serve status` shows that something else already uses it, choose
-another port, which then belongs to the address in the app:
+The address for the app is then `https://<server>.<tailnet>.ts.net:8444`.
 
-```bash
-sudo tailscale serve --bg --https=8443 8080
-```
-
-`tailscale serve status` prints the `https://….ts.net` address for the app.
+`sudo tailscale serve status` shows what else the server offers. The command
+replaces whatever already uses the same port. Avoid 443, 8443 and 10000: those
+are the ports that `tailscale funnel` can open to the whole internet.
 
 ### Backups
 
@@ -82,6 +95,20 @@ docker compose up -d
 The apps notice that the server went back to an older state. They stop syncing
 and ask whether to upload their own copy or to take over the server's.
 
+### Going back to an older version
+
+Before a new version changes the structure of the database, it saves a copy as
+`/data/backups/burn_rate-schema-<n>.db`, and never deletes it. An older version
+refuses to open the changed database. To go back, restore that copy as above,
+and add the older version to `.env` before the last step:
+
+```bash
+echo "BURN_RATE_VERSION=0.3.0" >> .env
+```
+
+Entries that were synced since then are missing in the copy. Let an app that
+still has them upload its own.
+
 ## API
 
 All routes except `GET /health` need `Authorization: Bearer <key>`.
@@ -97,6 +124,8 @@ Errors are `{"error": "..."}`.
 | `GET`, `PUT`, `DELETE /api/v1/transactions/<id>` | |
 | `GET /api/v1/snapshot` | everything at once, for clients with their own copy |
 
+- Every answer has the header `burn-rate-api-version`. Apps that need a newer
+  one say so.
 - `type` is `expense` or `income`. A transaction and its category have the same type.
 - `amount` is a positive integer in the currency's minor units: `4599` PLN is 45.99 zł.
 - `date` is `YYYY-MM-DD`.
