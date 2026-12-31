@@ -28,8 +28,9 @@ burn-rate-app  ──►  burn-rate-core  ──HTTP──►  burn-rate-api  �
    `BurnRate.apk` is for Android. It asks for the address and the API key of the
    server at the first start.
 
-After that the app offers new versions by itself. On Android it also installs
-them. On a computer it opens the download page.
+On a computer, unpack the archive to a folder of yours and start `burn_rate_app`
+in it. After that the app finds new versions by itself and installs them when you
+click **Update**.
 
 ## Releases
 
@@ -38,7 +39,7 @@ Server and app have the same version number, which comes from the tag.
 ```
 tag v0.3.0 ──►  tests  ──►  server image  ──►  ghcr.io, can be pulled at once
                        ──►  signed APK, tried on an emulated phone  ──┐
-                       ──►  Linux and Windows builds                ──┤
+                       ──►  Linux and Windows builds, each tried    ──┤
                                                                       ▼
                                        draft release  ──you publish it──►  the apps offer the update
 ```

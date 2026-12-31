@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:burn_rate_app/src/describe_error.dart';
 import 'package:burn_rate_app/src/updater.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,7 +38,7 @@ void main() {
     await updater.install();
     expect(updater.error, isNull);
     expect(updater.progress, isNull);
-    expect(github.installed, [FakeGitHub.apk]);
+    expect(github.installed, [('BurnRate.apk', FakeGitHub.file)]);
   });
 
   test('removes the download once it is installed', () async {
@@ -73,12 +74,12 @@ void main() {
     expect(updater.error, isNull);
   });
 
-  test('waits until the release has an APK', () async {
-    github.hasApk = false;
+  test('waits until the release has its files', () async {
+    github.hasFiles = false;
     await updater.check();
     expect(updater.available, isNull);
 
-    github.hasApk = true;
+    github.hasFiles = true;
     await updater.check();
     expect(updater.available?.version, '0.4.0');
   });
@@ -91,15 +92,50 @@ void main() {
     expect(github.requests, hasLength(2));
   });
 
-  test('opens the download page on a computer', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    await updater.check();
-    await updater.install();
-    expect(
-      github.openedPages.single.toString(),
-      'https://github.test/releases/v0.4.0',
-    );
-    expect(github.installed, isEmpty);
+  group('on a computer', () {
+    void useComputer(TargetPlatform platform) {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    }
+
+    for (final (platform, name) in [
+      (TargetPlatform.linux, 'BurnRate-linux-x64.tar.gz'),
+      (TargetPlatform.windows, 'BurnRate-windows-x64.zip'),
+    ]) {
+      test('installs $name', () async {
+        useComputer(platform);
+        await updater.check();
+        expect(updater.canInstall, isTrue);
+        await updater.install();
+        expect(github.installed, [(name, FakeGitHub.file)]);
+        expect(github.openedPages, isEmpty);
+      });
+    }
+
+    final page = Uri.parse('https://github.test/releases/v0.4.0');
+
+    test('opens the download page if its folder is read-only', () async {
+      useComputer(TargetPlatform.linux);
+      github.canReplaceApp = false;
+      await updater.check();
+      expect(updater.canInstall, isFalse);
+      await updater.install();
+      expect(github.openedPages, [page]);
+      expect(github.installed, isEmpty);
+    });
+
+    test('opens the download page after a failed update', () async {
+      useComputer(TargetPlatform.linux);
+      final failed = github.updater(
+        current: '0.3.0',
+        cache: cache,
+        hasFailed: true,
+      );
+      addTearDown(failed.dispose);
+      await failed.check();
+      expect(describeUpdate(failed), contains("couldn't be installed"));
+      await failed.install();
+      expect(github.openedPages, [page]);
+    });
   });
 }

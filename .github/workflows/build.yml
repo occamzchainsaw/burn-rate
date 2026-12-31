@@ -138,10 +138,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/flutter
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev xvfb xdotool
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev xvfb xdotool gnome-keyring python3-pil python3-psutil
       - run: |
+          mkdir ../out
           flutter build ${{ matrix.platform }} --release --build-name=$VERSION --dart-define=APP_VERSION=$VERSION
-          mkdir ../out && mv ${{ matrix.bundle }} ../burn-rate
+          cp -r ${{ matrix.bundle }} ../burn-rate
+          # The same app as an older version, to try the update.
+          flutter build ${{ matrix.platform }} --release --build-name=0.0.1 --dart-define=APP_VERSION=0.0.1 \
+            --dart-define=UPDATE_FEED=http://127.0.0.1:8000/latest.json
+          cp -r ${{ matrix.bundle }} ../old
       - name: Check that it starts, and pack it
         if: runner.os == 'Linux'
         working-directory: .
@@ -163,6 +168,22 @@ jobs:
           $app.Kill()
           $app.WaitForExit()
           Compress-Archive burn-rate out/BurnRate-windows-x64.zip
+      - name: Let the old version update itself
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          xvfb-run -s "-screen 0 1280x800x24" dbus-run-session -- bash -c '
+            echo -n test | gnome-keyring-daemon --unlock --components=secrets
+            /usr/bin/python3 .github/workflows/desktop.py old burn-rate out/BurnRate-linux-x64.tar.gz'
+      - name: Let the old version update itself
+        if: runner.os == 'Windows'
+        working-directory: .
+        run: |
+          python -m pip install --quiet pillow psutil pyautogui
+          python .github/workflows/desktop.py old burn-rate out/BurnRate-windows-x64.zip
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: "desktop-test-${{ matrix.platform }}", path: desktop-test/*.png }
       - uses: actions/upload-artifact@v7
         with: { name: "release-${{ matrix.platform }}", path: out, if-no-files-found: error }
 

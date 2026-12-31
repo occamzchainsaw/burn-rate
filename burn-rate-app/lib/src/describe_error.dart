@@ -27,6 +27,10 @@ String describeUpdate(Updater updater) {
         ? "Couldn't ask GitHub for a newer version."
         : "Updating to version $version didn't work. Try again.";
   }
-  if (version != null) return 'Version $version is available.';
+  if (version != null) {
+    return updater.hasFailed
+        ? "Version $version couldn't be installed. Download it instead."
+        : 'Version $version is available.';
+  }
   return updater.checkedAt == null ? '' : 'This is the newest version.';
 }

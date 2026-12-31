@@ -421,7 +421,7 @@ class _UpdateNotice extends StatelessWidget {
         action: updater.progress == null
             ? TextButton(
                 onPressed: updater.install,
-                child: Text(isAndroid ? 'Update' : 'Download'),
+                child: Text(updater.canInstall ? 'Update' : 'Download'),
               )
             : null,
       );

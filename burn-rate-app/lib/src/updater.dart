@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'desktop_update.dart';
 import 'device.dart';
 
 /// Set when GitHub builds a release. Empty in a build from the source code,
@@ -13,25 +14,27 @@ import 'device.dart';
 const appVersion = String.fromEnvironment('APP_VERSION');
 
 class Release {
-  const Release({required this.version, required this.page, this.apk});
+  const Release({required this.version, required this.page, this.file});
 
   final String version;
 
   /// Where the files can be downloaded by hand
   final Uri page;
 
-  final Uri? apk;
+  /// The app for this device
+  final Uri? file;
 }
 
-/// Looks on GitHub for a newer version of the app. On Android it also installs
-/// it. On a computer it opens the download page.
+/// Looks on GitHub for a newer version of the app and installs it.
 class Updater extends ChangeNotifier {
   Updater({
     this.current = appVersion,
     http.Client? httpClient,
     this._cacheDirectory = getApplicationCacheDirectory,
-    this._openInstaller = AndroidHost.installApk,
+    this._startInstaller = _startInstallerOfDevice,
+    this._canReplaceApp = canReplaceApp,
     this._openPage = launchUrl,
+    this.hasFailed = false,
   }) : _http = httpClient ?? http.Client();
 
   /// The test on GitHub puts its own server here.
@@ -46,8 +49,18 @@ class Updater extends ChangeNotifier {
   final String current;
   final http.Client _http;
   final Future<Directory> Function() _cacheDirectory;
-  final Future<void> Function(String path) _openInstaller;
+  final Future<void> Function(String path) _startInstaller;
+  final bool Function() _canReplaceApp;
   final Future<bool> Function(Uri page) _openPage;
+
+  /// Whether a computer has just tried to install an update, and couldn't
+  final bool hasFailed;
+
+  /// Whether [install] installs the update. Otherwise it opens the download
+  /// page. Android has an installer, but on a computer the app has to be allowed
+  /// to change its own folder.
+  bool get canInstall => _canInstall;
+  bool _canInstall = true;
 
   /// The newer release that was found
   Release? get available => _available;
@@ -94,12 +107,13 @@ class Updater extends ChangeNotifier {
     try {
       final found = await _findLatest();
       // GitHub shows a release before all of its files are there.
-      final canInstall = found != null && (found.apk != null || !isAndroid);
-      _available = canInstall && isNewer(found.version, than: current)
+      final isReady = found != null && found.file != null;
+      _available = isReady && isNewer(found.version, than: current)
           ? found
           : null;
+      _canInstall = isAndroid || !hasFailed && _canReplaceApp();
       _checkedAt = DateTime.now();
-      if (_available == null && isAndroid) await _deleteDownloads();
+      if (_available == null) await _tryToDeleteDownloads();
     } on Exception catch (e) {
       _error = e;
     }
@@ -117,25 +131,31 @@ class Updater extends ChangeNotifier {
       throw HttpException('GitHub answered with ${response.statusCode}');
     }
     final json = jsonDecode(response.body) as Map<String, dynamic>;
-    Uri? apk;
+    final ending = switch (defaultTargetPlatform) {
+      TargetPlatform.android => '.apk',
+      TargetPlatform.windows => '-windows-x64.zip',
+      _ => '-linux-x64.tar.gz',
+    };
+    Uri? file;
     for (final asset in json['assets'] as List) {
       final {'name': String name, 'browser_download_url': String url} =
           asset as Map<String, dynamic>;
-      if (name.endsWith('.apk')) apk = Uri.parse(url);
+      if (name.endsWith(ending)) file = Uri.parse(url);
     }
     return Release(
       version: (json['tag_name'] as String).replaceFirst('v', ''),
       page: Uri.parse(json['html_url'] as String),
-      apk: apk,
+      file: file,
     );
   }
 
   /// Installs [available]. Android asks the user first, and refuses a file that
-  /// isn't signed with the same key as this app.
+  /// isn't signed with the same key as this app. On a computer this app ends and
+  /// the new one starts.
   Future<void> install() async {
     final release = _available;
     if (release == null || _progress != null) return;
-    if (!isAndroid) {
+    if (!_canInstall) {
       await _openPage(release.page);
       return;
     }
@@ -144,7 +164,7 @@ class Updater extends ChangeNotifier {
     _error = null;
     _notify();
     try {
-      await _openInstaller((await _download(release.apk!)).path);
+      await _startInstaller((await _download(release.file!)).path);
     } on Exception catch (e) {
       _error = e;
     }
@@ -155,7 +175,7 @@ class Updater extends ChangeNotifier {
   Future<File> _download(Uri url) async {
     await _deleteDownloads();
     final directory = await (await _downloads()).create(recursive: true);
-    final file = File('${directory.path}/burn-rate.apk');
+    final file = File('${directory.path}/${url.pathSegments.last}');
 
     final response = await _http.send(http.Request('GET', url));
     if (response.statusCode != 200) {
@@ -186,6 +206,15 @@ class Updater extends ChangeNotifier {
   Future<Directory> _downloads() async =>
       Directory('${(await _cacheDirectory()).path}/updates');
 
+  Future<void> _tryToDeleteDownloads() async {
+    try {
+      await _deleteDownloads();
+    } on FileSystemException {
+      // On Windows the new version may still be running there, after it has
+      // replaced the old one.
+    }
+  }
+
   Future<void> _deleteDownloads() async {
     final directory = await _downloads();
     if (directory.existsSync()) await directory.delete(recursive: true);
@@ -198,6 +227,9 @@ class Updater extends ChangeNotifier {
     super.dispose();
   }
 }
+
+Future<void> _startInstallerOfDevice(String path) =>
+    isAndroid ? AndroidHost.installApk(path) : startNewVersion(path);
 
 /// Compares versions such as 0.10.0 and 0.9.1.
 bool isNewer(String version, {required String than}) {
