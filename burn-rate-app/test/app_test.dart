@@ -213,6 +213,35 @@ void main() {
     expect(find.text('12,5'), findsOneWidget);
   });
 
+  testWidgets('takes the amount from a keyboard after other fields', (
+    tester,
+  ) async {
+    await start(tester, connection: testConnection);
+    await tap(tester, find.text('Add transaction'));
+    Future<void> type(String digit) async {
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey(digit.codeUnitAt(0)),
+        character: digit,
+      );
+      await tester.pump();
+    }
+
+    final note = find.widgetWithText(TextField, 'Note');
+    await tap(tester, note);
+    await type('1');
+    expect(find.bySemanticsLabel('Amount 0'), findsOneWidget);
+    await tap(tester, find.text('Income'));
+    await type('2');
+    expect(find.bySemanticsLabel('Amount 2'), findsOneWidget);
+
+    await tap(tester, find.byTooltip('New category'));
+    await type('3');
+    await tap(tester, find.text('Cancel'));
+    expect(find.bySemanticsLabel('Amount 2'), findsOneWidget);
+    await type('4');
+    expect(find.bySemanticsLabel('Amount 24'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets('drops decimals that a currency does not have', (tester) async {
     await start(tester, connection: testConnection);
     await tap(tester, find.text('Add transaction'));
