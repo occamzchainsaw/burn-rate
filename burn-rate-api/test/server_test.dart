@@ -424,6 +424,40 @@ void _runApiSuite(
         expect(jsonDecode(after.body)['type'], 'expense');
       });
 
+      test('names are unique per type, ignoring case', () async {
+        final food = await createCategory(name: 'Żywność', type: 'expense');
+        final other = await createCategory(name: 'Other', type: 'expense');
+        await createCategory(name: 'Other', type: 'income');
+
+        final duplicate = await postJson('/api/v1/categories', {
+          'name': ' żYWNOŚĆ ',
+          'type': 'expense',
+        });
+        expect(duplicate.statusCode, 409);
+        expect(decodeError(duplicate), {
+          'error': "An expense category named 'Żywność' already exists",
+        });
+
+        final rename = await putJson('/api/v1/categories/${other['id']}', {
+          'name': 'żywność',
+          'type': 'expense',
+        });
+        expect(rename.statusCode, 409);
+
+        final typeChange = await putJson('/api/v1/categories/${other['id']}', {
+          'name': 'other',
+          'type': 'income',
+        });
+        expect(typeChange.statusCode, 409);
+
+        final ownCase = await putJson('/api/v1/categories/${food['id']}', {
+          'name': 'ŻYWNOŚĆ',
+          'type': 'expense',
+        });
+        expect(ownCase.statusCode, 200);
+        expect(jsonDecode(ownCase.body)['name'], 'ŻYWNOŚĆ');
+      });
+
       test(
         'DELETE /api/v1/categories/{id} deletes unused category or returns 404',
         () async {

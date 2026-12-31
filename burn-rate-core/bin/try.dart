@@ -53,6 +53,11 @@ Future<void> main() async {
     )) {
       print('  ${formatDate(t.date)}  ${t.amount}');
     }
+
+    await client.transactions.delete(t1.id);
+    await client.transactions.delete(t2.id);
+    await client.categories.delete(groceries.id);
+    print('deleted them again');
   } on ApiConnectionException catch (e) {
     print('connection failed: ${e.message}');
   } on ApiException catch (e) {

@@ -31,4 +31,22 @@ void _migrate(Database db) {
       COMMIT;
     ''');
   }
+  if (db.userVersion < 2) {
+    // Names that are already duplicated get part of their id appended.
+    // NOCASE only folds ASCII. CategoriesApi compares the full names.
+    db.execute('''
+      BEGIN;
+      UPDATE categories SET name = name || ' (' || substr(id, 1, 8) || ')'
+      WHERE EXISTS (
+        SELECT 1 FROM categories other
+        WHERE other.type = categories.type
+          AND other.name = categories.name COLLATE NOCASE
+          AND other.rowid < categories.rowid
+      );
+      CREATE UNIQUE INDEX categories_type_name
+        ON categories(type, name COLLATE NOCASE);
+      PRAGMA user_version = 2;
+      COMMIT;
+    ''');
+  }
 }

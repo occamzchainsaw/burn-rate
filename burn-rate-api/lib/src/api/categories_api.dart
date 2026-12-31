@@ -37,6 +37,7 @@ class CategoriesApi {
 
   Future<Response> _create(Request request) async {
     final input = CategoryInput.fromJson(await readJson(request));
+    await _checkNameIsFree(input);
     final created = await _categories.create(input);
     return jsonResponse(
       created,
@@ -53,9 +54,11 @@ class CategoriesApi {
 
   Future<Response> _replace(Request request, String id) async {
     final input = CategoryInput.fromJson(await readJson(request));
-    await _checkTypeChange(id, input);
+    final existing = await _categories.getById(id);
+    if (existing == null) throw NotFoundException('Category $id not found');
+    await _checkTypeChange(existing, input);
+    await _checkNameIsFree(input, exceptId: id);
     final updated = await _categories.replace(id, input);
-    if (updated == null) throw NotFoundException('Category $id not found');
     return jsonResponse(updated);
   }
 
@@ -74,14 +77,23 @@ class CategoriesApi {
     }
   }
 
-  Future<void> _checkTypeChange(String id, CategoryInput input) async {
-    final existing = await _categories.getById(id);
-    if (existing == null) return;
+  Future<void> _checkTypeChange(Category existing, CategoryInput input) async {
     if (existing.type != input.type &&
-        await _transactions.existsWithCategory(id)) {
+        await _transactions.existsWithCategory(existing.id)) {
       throw ConflictException(
         "Can't change type of '${existing.name}': transactions use it",
       );
+    }
+  }
+
+  Future<void> _checkNameIsFree(CategoryInput input, {String? exceptId}) async {
+    final name = input.name.toLowerCase();
+    for (final other in await _categories.list(type: input.type)) {
+      if (other.id != exceptId && other.name.toLowerCase() == name) {
+        throw ConflictException(
+          "An ${input.type.name} category named '${other.name}' already exists",
+        );
+      }
     }
   }
 }
