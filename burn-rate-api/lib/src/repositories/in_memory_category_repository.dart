@@ -1,5 +1,6 @@
 import 'package:uuid/uuid.dart';
 import 'package:burn_rate_shared/burn_rate_shared.dart';
+
 import '../models/category.dart';
 import 'category_repository.dart';
 
@@ -22,11 +23,7 @@ class InMemoryCategoryRepository implements CategoryRepository {
 
   @override
   Future<List<Category>> list({TransactionType? type}) async {
-    return _items.values
-        .where(
-          (t) => (type == null || t.type == type),
-        )
-        .toList()
+    return _items.values.where((t) => (type == null || t.type == type)).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
 

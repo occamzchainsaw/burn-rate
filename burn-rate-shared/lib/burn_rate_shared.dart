@@ -1,9 +1,5 @@
-/// Support for doing something awesome.
-///
-/// More dartdocs go here.
+/// The parts of the wire format that the Burn Rate server and client share.
 library;
 
 export 'src/transaction_type.dart';
 export 'src/dates.dart';
-
-// TODO: Export any libraries intended for clients of this package.

@@ -1,8 +1,6 @@
-/// Parses date from YYYY-MM-DD. [field] is only for the error message
-DateTime parseDate(Object? value, String field) {
-  final error = FormatException(
-    "'$field' must be a valid date in YYYY-MM-DD format",
-  );
+/// Parses a calendar date from YYYY-MM-DD.
+DateTime parseDate(Object? value) {
+  const error = FormatException('must be a valid date in YYYY-MM-DD format');
   if (value is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
     throw error;
   }

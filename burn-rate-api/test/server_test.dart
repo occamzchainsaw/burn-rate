@@ -3,9 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:burn_rate_api/burn_rate_api.dart';
-import 'package:burn_rate_api/src/db/database.dart';
-import 'package:burn_rate_api/src/repositories/sqlite_category_repository.dart';
-import 'package:burn_rate_api/src/repositories/sqlite_transaction_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:test/test.dart';
@@ -42,15 +39,23 @@ void main() {
     group('running server', () {
       late Process process;
       late String baseUrl;
+      late String apiKey;
 
       setUp(() async {
+        final generated = await Process.run('dart', [
+          'run',
+          'bin/generate_key.dart',
+        ]);
+        apiKey = (generated.stdout as String).trim();
+        expect(apiKey, hasLength(44));
+
         process = await Process.start(
           'dart',
           ['run', 'bin/server.dart'],
           environment: {
             'PORT': '0',
             'BURN_RATE_DB': ':memory:',
-            'BURN_RATE_API_KEY': _testApiKey,
+            'BURN_RATE_API_KEY': apiKey,
           },
         );
 
@@ -82,7 +87,7 @@ void main() {
 
         final missing = await http.get(
           Uri.parse('$baseUrl/foobar'),
-          headers: {'authorization': 'Bearer $_testApiKey'},
+          headers: {'authorization': 'Bearer $apiKey'},
         );
         expect(missing.statusCode, 404);
         expect(jsonDecode(missing.body), {'error': 'No route for GET /foobar'});

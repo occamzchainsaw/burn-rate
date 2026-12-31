@@ -53,7 +53,7 @@ class TransactionInput {
       amount: amount,
       currency: currency,
       categoryId: categoryId,
-      date: orBadRequest('date', () => parseDate(json['date'], 'date')),
+      date: orBadRequest('date', () => parseDate(json['date'])),
       note: note as String?,
     );
   }

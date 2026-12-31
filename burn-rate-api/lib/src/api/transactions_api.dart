@@ -30,10 +30,8 @@ class TransactionsApi {
     final items = await _transactions.list(
       from: q['from'] == null
           ? null
-          : orBadRequest('from', () => parseDate(q['from'], 'from')),
-      to: q['to'] == null
-          ? null
-          : orBadRequest('to', () => parseDate(q['to'], 'to')),
+          : orBadRequest('from', () => parseDate(q['from'])),
+      to: q['to'] == null ? null : orBadRequest('to', () => parseDate(q['to'])),
       type: q['type'] == null
           ? null
           : orBadRequest('type', () => TransactionType.parse(q['type'])),

@@ -52,7 +52,7 @@ class Transaction {
     amount: json['amount'] as int,
     currency: json['currency'] as String,
     categoryId: json['categoryId'] as String,
-    date: parseDate(json['date'], 'date'),
+    date: parseDate(json['date']),
     note: json['note'] as String?,
   );
 }

@@ -42,12 +42,12 @@ class ApiHttp {
 
     final http.Response response;
     try {
-      final streamed = await _http.send(request).timeout(timeout);
-      response = await http.Response.fromStream(streamed);
+      response = await _http
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(timeout);
     } on TimeoutException {
-      throw ApiConnectionException(
-        'No response within ${timeout.inSeconds} s',
-      );
+      throw ApiConnectionException('No response within ${timeout.inSeconds} s');
     } on Exception catch (e) {
       throw ApiConnectionException('Request failed: $e');
     }
@@ -57,7 +57,13 @@ class ApiHttp {
     }
 
     if (response.body.isEmpty) return null;
-    return jsonDecode(response.body);
+    try {
+      return jsonDecode(response.body);
+    } on FormatException {
+      throw const ApiConnectionException(
+        'The response is not JSON. Is this the Burn Rate server?',
+      );
+    }
   }
 
   String _errorMessage(http.Response response) {

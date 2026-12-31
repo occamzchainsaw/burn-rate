@@ -289,6 +289,45 @@ void main() {
       },
     );
 
+    test('times out when the response body never finishes', () async {
+      final body = StreamController<List<int>>();
+      addTearDown(body.close);
+      final client = BurnRateClient(
+        baseUrl,
+        httpClient: MockClient.streaming(
+          (_, _) async => http.StreamedResponse(body.stream, 200),
+        ),
+        timeout: const Duration(milliseconds: 20),
+      );
+      addTearDown(client.close);
+
+      await expectLater(
+        () => client.categories.list(),
+        throwsA(isA<ApiConnectionException>()),
+      );
+    });
+
+    test('reports a non-JSON success as ApiConnectionException', () async {
+      final client = BurnRateClient(
+        baseUrl,
+        httpClient: MockClient(
+          (_) async => http.Response('<html>Router login</html>', 200),
+        ),
+      );
+      addTearDown(client.close);
+
+      await expectLater(
+        () => client.categories.list(),
+        throwsA(
+          isA<ApiConnectionException>().having(
+            (e) => e.message,
+            'message',
+            contains('not JSON'),
+          ),
+        ),
+      );
+    });
+
     test(
       'wraps transport errors and timeouts in ApiConnectionException',
       () async {

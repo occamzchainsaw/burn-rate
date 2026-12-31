@@ -94,10 +94,10 @@ class SqliteTransactionRepository implements TransactionRepository {
   @override
   Future<bool> existsWithCategory(String categoryId) async {
     final rows = _db.select(
-      'SELECT * FROM transactions WHERE category_id = ?',
+      'SELECT EXISTS(SELECT 1 FROM transactions WHERE category_id = ?) AS found',
       [categoryId],
     );
-    return rows.isNotEmpty;
+    return rows.single['found'] == 1;
   }
 
   Transaction _fromRow(Row row) => Transaction.fromInput(
@@ -107,7 +107,7 @@ class SqliteTransactionRepository implements TransactionRepository {
       amount: row['amount'] as int,
       currency: row['currency'] as String,
       categoryId: row['category_id'] as String,
-      date: parseDate(row['date'] as String, 'date'),
+      date: parseDate(row['date']),
       note: row['note'] as String?,
     ),
   );

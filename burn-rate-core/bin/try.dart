@@ -1,15 +1,11 @@
-import 'dart:convert';
-
-import 'package:burn_rate_core/src/api/burn_rate_client.dart';
-import 'package:burn_rate_core/src/models/api_exception.dart';
-import 'package:burn_rate_core/src/models/category.dart';
-import 'package:burn_rate_core/src/models/transaction.dart';
-import 'package:burn_rate_shared/burn_rate_shared.dart';
-import 'package:http/http.dart' as http;
+import 'package:burn_rate_core/burn_rate_core.dart';
 
 Future<void> main() async {
   const devKey = 'dev-key-not-secret-0000000000000';
-  final client = BurnRateClient(Uri.parse('http://localhost:8080'), apiKey: devKey);
+  final client = BurnRateClient(
+    Uri.parse('http://localhost:8080'),
+    apiKey: devKey,
+  );
 
   try {
     final groceries = await client.categories.create(

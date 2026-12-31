@@ -1,9 +1,6 @@
 import 'dart:io';
 
 import 'package:burn_rate_api/burn_rate_api.dart';
-import 'package:burn_rate_api/src/db/database.dart';
-import 'package:burn_rate_api/src/repositories/sqlite_category_repository.dart';
-import 'package:burn_rate_api/src/repositories/sqlite_transaction_repository.dart';
 import 'package:burn_rate_shared/burn_rate_shared.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';

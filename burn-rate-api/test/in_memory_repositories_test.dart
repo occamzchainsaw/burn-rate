@@ -10,31 +10,28 @@ void main() {
       categories = InMemoryCategoryRepository();
     });
 
-    test(
-      'list returns empty initially, sorts case-insensitively ascending, and filters by type',
-      () async {
-        expect(await categories.list(), isEmpty);
+    test('list returns empty initially, sorts case-insensitively ascending, and filters by type', () async {
+      expect(await categories.list(), isEmpty);
 
-        final zeta = await categories.create(
-          const CategoryInput(name: 'Zeta', type: TransactionType.expense),
-        );
-        final alpha = await categories.create(
-          const CategoryInput(name: 'alpha', type: TransactionType.expense),
-        );
-        final beta = await categories.create(
-          const CategoryInput(name: 'Beta', type: TransactionType.income),
-        );
+      final zeta = await categories.create(
+        const CategoryInput(name: 'Zeta', type: TransactionType.expense),
+      );
+      final alpha = await categories.create(
+        const CategoryInput(name: 'alpha', type: TransactionType.expense),
+      );
+      final beta = await categories.create(
+        const CategoryInput(name: 'Beta', type: TransactionType.income),
+      );
 
-        final all = await categories.list();
-        expect(all.map((c) => c.id), [alpha.id, beta.id, zeta.id]);
+      final all = await categories.list();
+      expect(all.map((c) => c.id), [alpha.id, beta.id, zeta.id]);
 
-        final expenses = await categories.list(type: TransactionType.expense);
-        expect(expenses.map((c) => c.id), [alpha.id, zeta.id]);
+      final expenses = await categories.list(type: TransactionType.expense);
+      expect(expenses.map((c) => c.id), [alpha.id, zeta.id]);
 
-        final incomes = await categories.list(type: TransactionType.income);
-        expect(incomes.map((c) => c.id), [beta.id]);
-      },
-    );
+      final incomes = await categories.list(type: TransactionType.income);
+      expect(incomes.map((c) => c.id), [beta.id]);
+    });
 
     test('create, getById, replace, and delete work end to end', () async {
       final created = await categories.create(
@@ -196,9 +193,8 @@ void main() {
           [t1.id, t2.id],
         );
         expect(
-          (await transactions.list(
-            type: TransactionType.expense,
-          )).map((t) => t.id),
+          (await transactions.list(type: TransactionType.expense))
+              .map((t) => t.id),
           [t2.id, t3.id],
         );
         expect(
