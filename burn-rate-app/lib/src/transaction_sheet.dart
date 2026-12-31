@@ -79,10 +79,12 @@ class _TransactionSheetState extends State<TransactionSheet> {
     _categoryId = existing?.categoryId;
     _note = TextEditingController(text: existing?.note ?? '');
     _amount = existing == null ? '' : _money.formatPlain(existing.amount);
+    HardwareKeyboard.instance.addHandler(_onKey);
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _note.dispose();
     _noteFocus.dispose();
     super.dispose();
@@ -112,10 +114,13 @@ class _TransactionSheetState extends State<TransactionSheet> {
     setState(() => _amount = _amount.substring(0, _amount.length - 1));
   }
 
-  /// A computer's keyboard works like the number pad.
-  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent || _noteFocus.hasFocus) {
-      return KeyEventResult.ignored;
+  /// A computer's keyboard works like the number pad, whatever has the focus.
+  /// Only the note, and a dialog on top, get the keys themselves.
+  bool _onKey(KeyEvent event) {
+    if (event is KeyUpEvent ||
+        _noteFocus.hasFocus ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return false;
     }
     final character = event.character;
     if (character != null && RegExp(r'^[0-9]$').hasMatch(character)) {
@@ -125,9 +130,9 @@ class _TransactionSheetState extends State<TransactionSheet> {
     } else if (event.logicalKey == LogicalKeyboardKey.backspace) {
       _deleteDigit();
     } else {
-      return KeyEventResult.ignored;
+      return false;
     }
-    return KeyEventResult.handled;
+    return true;
   }
 
   void _setCurrency(String code) => setState(() {
@@ -197,60 +202,56 @@ class _TransactionSheetState extends State<TransactionSheet> {
   Widget build(BuildContext context) {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final gestureBar = MediaQuery.paddingOf(context).bottom;
-    return Focus(
-      autofocus: true,
-      onKeyEvent: _onKey,
-      child: Padding(
-        padding: EdgeInsets.only(bottom: keyboard),
-        child: ListenableBuilder(
-          listenable: widget.ledger,
-          builder: (context, _) {
-            // A sync can delete it.
-            final category = switch (_categoryId) {
-              null => null,
-              final id => widget.ledger.categoryById(id),
-            };
-            final amount = _minorUnits;
-            return SingleChildScrollView(
-              padding: EdgeInsets.only(top: 16, bottom: 24 + gestureBar),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 14,
-                children: [
-                  Padding(
-                    // The X itself is in line with what is below it.
-                    padding: const EdgeInsets.only(left: 20, right: 8),
-                    child: _topRow(),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 14,
-                      children: [
-                        _amountRow(),
-                        _categoryChips(),
-                        _dateAndNote(),
-                        // The note's keyboard needs the room.
-                        if (keyboard == 0)
-                          _NumberPad(onPress: _press, onDelete: _deleteDigit),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(56),
-                          ),
-                          onPressed: amount == null || category == null
-                              ? null
-                              : () => _save(amount, category),
-                          child: const Text('Save'),
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: ListenableBuilder(
+        listenable: widget.ledger,
+        builder: (context, _) {
+          // A sync can delete it.
+          final category = switch (_categoryId) {
+            null => null,
+            final id => widget.ledger.categoryById(id),
+          };
+          final amount = _minorUnits;
+          return SingleChildScrollView(
+            padding: EdgeInsets.only(top: 16, bottom: 24 + gestureBar),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 14,
+              children: [
+                Padding(
+                  // The X itself is in line with what is below it.
+                  padding: const EdgeInsets.only(left: 20, right: 8),
+                  child: _topRow(),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 14,
+                    children: [
+                      _amountRow(),
+                      _categoryChips(),
+                      _dateAndNote(),
+                      // The note's keyboard needs the room.
+                      if (keyboard == 0)
+                        _NumberPad(onPress: _press, onDelete: _deleteDigit),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(56),
                         ),
-                      ],
-                    ),
+                        onPressed: amount == null || category == null
+                            ? null
+                            : () => _save(amount, category),
+                        child: const Text('Save'),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            );
-          },
-        ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -287,15 +288,22 @@ class _TransactionSheetState extends State<TransactionSheet> {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(
-              _amount.isEmpty ? '0' : _amount,
-              semanticsLabel: 'Amount ${_amount.isEmpty ? '0' : _amount}',
-              style: theme.textTheme.displayMedium!.copyWith(
-                fontSize: 48,
-                color: _amount.isEmpty
-                    ? theme.colorScheme.onSurfaceVariant
-                    : theme.colorScheme.onSurface,
-              ),
+            child: Row(
+              // The 0 is only there until something is typed.
+              textDirection: _amount.isEmpty ? TextDirection.rtl : null,
+              children: [
+                Text(
+                  _amount.isEmpty ? '0' : _amount,
+                  semanticsLabel: 'Amount ${_amount.isEmpty ? '0' : _amount}',
+                  style: theme.textTheme.displayMedium!.copyWith(
+                    fontSize: 48,
+                    color: _amount.isEmpty
+                        ? theme.colorScheme.onSurfaceVariant
+                        : theme.colorScheme.onSurface,
+                  ),
+                ),
+                if (!isAndroid) _Cursor(_noteFocus),
+              ],
             ),
           ),
         ),
@@ -468,6 +476,25 @@ class _CategoryChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shows on a computer that the amount can be typed, while the note doesn't have
+/// the keyboard.
+class _Cursor extends StatelessWidget {
+  const _Cursor(this.noteFocus);
+
+  final FocusNode noteFocus;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: noteFocus,
+    builder: (context, _) => Container(
+      width: 2,
+      height: 44,
+      margin: const EdgeInsets.symmetric(horizontal: 2),
+      color: noteFocus.hasFocus ? null : BurnRateColors.of(context).mark,
+    ),
+  );
 }
 
 /// A bordered box as wide as its child
