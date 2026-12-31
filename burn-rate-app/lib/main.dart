@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -8,12 +9,16 @@ import 'package:material_ui/material_ui.dart';
 import 'src/app.dart';
 import 'src/background_sync.dart';
 import 'src/connection.dart';
+import 'src/desktop_update.dart';
 import 'src/device.dart';
 import 'src/ledger.dart';
 import 'src/transaction_sheet.dart';
 import 'src/updater.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
+  if (arguments case [installArgument, final folder]) {
+    return installTo(Directory(folder));
+  }
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     final text = await rootBundle.loadString('assets/fonts/OFL.txt');
@@ -35,7 +40,7 @@ Future<void> main() async {
     BurnRateApp(
       store: store,
       connections: connections,
-      updater: Updater(),
+      updater: Updater(hasFailed: arguments.contains(installFailedArgument)),
       connection: connection,
       loadError: loadError,
       // On Linux this fails without NetworkManager. Computers can do without:

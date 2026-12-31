@@ -32,6 +32,7 @@ flutter build apk
 | `lib/src/theme.dart` | colours, font and shapes |
 | `lib/src/background_sync.dart` | sync on Android while the app is closed |
 | `lib/src/updater.dart` | looks for a newer release |
+| `lib/src/desktop_update.dart` | installs it on Linux and Windows |
 | `lib/src/device.dart` | calls to the Kotlin side |
 
 `Ledger` is a `ChangeNotifier`. Pages listen to it and call its methods. It
@@ -70,7 +71,8 @@ to the same SQLite file and leaves the sync to Android.
 ```
 Updater  ──►  api.github.com, latest release  ──►  newer?  ──►  "Version 0.4.0 is available"
                                                                    │ Update
-                        Android's installer  ◄──  BurnRate.apk  ◄──┘
+                        Android's installer  ◄──  BurnRate.apk  ◄──┤
+                        the new version itself  ◄──  .tar.gz, .zip ◄──┘
 ```
 
 The app asks at its start and then every 6 hours at most. The version comes from
@@ -80,6 +82,18 @@ from the source code never looks for updates.
 At the first update Android asks whether Burn Rate may install apps. It refuses
 an APK that is signed with another key, so a self-built app has to be uninstalled
 before a released one can be installed.
+
+On Linux and Windows the app is a folder, and Windows locks the files of a
+running program. So the new version replaces the old one:
+
+1. The old version unpacks the new one to its cache, starts it there with
+   `--install-to <folder>` and ends.
+2. The new version copies itself into the folder, swaps the files once the old
+   version has let go of them, starts the app from there and ends. Files that
+   aren't from the app stay.
+3. If that fails, it puts everything back and starts the old version with
+   `--install-failed`. That one then opens the download page instead, as does an
+   app whose folder can't be changed.
 
 ## Tests
 

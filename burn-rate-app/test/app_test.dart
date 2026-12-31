@@ -487,7 +487,7 @@ void main() {
       await updater.finished;
     });
     await tester.pumpAndSettle();
-    expect(github.installed, [FakeGitHub.apk]);
+    expect(github.installed, [('BurnRate.apk', FakeGitHub.file)]);
 
     github.version = '0.3.0';
     await tap(tester, find.byTooltip('Settings'));

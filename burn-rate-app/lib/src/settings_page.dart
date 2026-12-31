@@ -213,7 +213,7 @@ class _Version extends StatelessWidget {
             else
               OutlinedButton(
                 onPressed: isBusy ? null : updater.install,
-                child: Text(isAndroid ? 'Update' : 'Download'),
+                child: Text(updater.canInstall ? 'Update' : 'Download'),
               ),
           ],
         ],
