@@ -29,10 +29,8 @@ void backUpDaily(
 
 /// Keeps a copy that the previous version of the server can still read. It is
 /// never deleted.
-void backUpBeforeUpgrade(Database db, Directory directory) => _copy(
-  db,
-  File('${directory.path}/burn_rate-schema-${db.userVersion}.db'),
-);
+void backUpBeforeUpgrade(Database db, Directory directory) =>
+    _copy(db, File('${directory.path}/burn_rate-schema-${db.userVersion}.db'));
 
 void _copy(Database db, File target) {
   target.parent.createSync(recursive: true);
