@@ -1,6 +1,7 @@
 library;
 
 export 'src/api/app.dart';
+export 'src/db/backup.dart';
 export 'src/db/database.dart';
 export 'src/errors.dart';
 export 'src/models/transaction.dart';

@@ -1,0 +1,8 @@
+# The build context is the repository root. Only these two packages are needed.
+*
+!burn-rate-api
+!burn-rate-shared
+**/.dart_tool
+**/build
+**/test
+**/*.db*

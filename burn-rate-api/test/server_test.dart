@@ -92,6 +92,11 @@ void main() {
         expect(missing.statusCode, 404);
         expect(jsonDecode(missing.body), {'error': 'No route for GET /foobar'});
       });
+
+      test('stops cleanly on SIGTERM', () async {
+        process.kill();
+        expect(await process.exitCode, 0);
+      }, testOn: '!windows');
     });
   });
 

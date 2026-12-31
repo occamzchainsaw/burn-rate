@@ -5,3 +5,6 @@ skills/
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Holds the API key for compose.yaml
+.env

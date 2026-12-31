@@ -1,3 +1,9 @@
+## 0.2.0
+
+- SQLite storage, API key, daily backups
+- Category names are unique per type
+- Docker image and compose file
+
 ## 0.1.0
 
 - Initial version.
