@@ -11,7 +11,7 @@ TILE = f"{PACKAGE}/.QuickAddTile"
 KEY = secrets.token_hex(32)
 SERVER = "http://127.0.0.1:8080"
 # The lines of the phone's log that say something about a failure
-LOGGED = r" E AndroidRuntime| flutter | WM-|START u0|INSTALL_|PackageInstaller"
+LOGGED = r" E AndroidRuntime| flutter | WM-|START u0|INSTALL_FAILED|TileLifecycle|CustomTile"
 
 
 def run(*command):
@@ -114,9 +114,10 @@ def add_from_tile(keys, name=None):
     """Adds a transaction with the tile while the app itself is closed."""
     shell("input", "keyevent", "HOME")
     wait_until("the app is closed", 60, lambda: not shell(f"am kill {PACKAGE}; pidof {PACKAGE} || true").strip())
+    # Android is only connected to a tile while the panel is open.
+    shell("cmd", "statusbar", "expand-settings")
+    time.sleep(3)
     if name:
-        shell("cmd", "statusbar", "expand-settings")
-        time.sleep(3)
         picture("tile")
     shell("cmd", "statusbar", "click-tile", TILE)
     wait_until("the tile opens the pop-up", 60, lambda: "QuickAddActivity" in top())
