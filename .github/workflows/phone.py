@@ -10,6 +10,8 @@ PACKAGE = "io.github.occamzchainsaw.burnrate"
 TILE = f"{PACKAGE}/.QuickAddTile"
 KEY = secrets.token_hex(32)
 SERVER = "http://127.0.0.1:8080"
+# The lines of the phone's log that say something about a failure
+LOGGED = r"PackageInstaller|PackageManager|InstallStaging|InstallInstalling|Verif|START u0|AndroidRuntime|WM-|flutter|QuickAdd"
 
 
 def run(*command):
@@ -41,6 +43,15 @@ def screen():
     return found
 
 
+def fail(message):
+    picture("failed")
+    print(message, "On the screen:", *map(repr, screen()), sep="\n")
+    print("From the phone's log:")
+    log = run("adb", "logcat", "-d").decode(errors="replace").splitlines()
+    print(*[line for line in log if re.search(LOGGED, line)][-60:], sep="\n", flush=True)
+    sys.exit(message)
+
+
 def wait_for(pattern, seconds=30, app=PACKAGE):
     """Where an element is that has a line like this. Flutter puts texts that belong together into one element."""
     end = time.time() + seconds
@@ -50,8 +61,7 @@ def wait_for(pattern, seconds=30, app=PACKAGE):
             if re.search(pattern, text, re.MULTILINE) and package.endswith(app):
                 return x, y
         if time.time() > end:
-            picture("failed")
-            sys.exit(f"Not on the screen: {pattern}\n" + "\n".join(map(repr, elements)))
+            fail(f"Not on the screen: {pattern}")
         time.sleep(1)
 
 
@@ -65,8 +75,7 @@ def wait_until(what, seconds, check):
     end = time.time() + seconds
     while not check():
         if time.time() > end:
-            picture("failed")
-            sys.exit(f"Did not happen within {seconds} s: {what}")
+            fail(f"Did not happen within {seconds} s: {what}")
         time.sleep(1)
     print("ok:", what, flush=True)
 
@@ -137,6 +146,9 @@ try:
     for port in ("8000", "8080"):
         run("adb", "reverse", f"tcp:{port}", f"tcp:{port}")
     run("adb", "logcat", "-c")
+    # Otherwise a tap can miss a window that is still moving.
+    for animation in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        shell("settings", "put", "global", animation, "0")
 
     print("## First start, and an update from inside the app", flush=True)
     run("adb", "install", f"{FILES}/old.apk")
@@ -158,6 +170,8 @@ try:
     picture("update")
     tap("^Update$")
     tap("^Update$", seconds=120, app="packageinstaller")
+    time.sleep(5)
+    print("After the tap on Update:", *map(repr, screen()), sep="\n", flush=True)
     installed = lambda: f"versionName={VERSION}\n" in shell("dumpsys", "package", PACKAGE).replace("\r", "")
     wait_until(f"version {VERSION} is installed", 120, installed)
 
