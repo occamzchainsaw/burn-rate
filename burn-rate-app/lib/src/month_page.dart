@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'describe_error.dart';
 import 'device.dart';
 import 'dialogs.dart';
+import 'filter_sheet.dart';
 import 'ledger.dart';
 import 'page_body.dart';
 import 'theme.dart';
@@ -27,10 +28,6 @@ class MonthPage extends StatelessWidget {
   final Updater updater;
   final void Function(BuildContext context) openSettings;
 
-  void _showMonth(int offset) => ledger.showMonth(
-    DateTime.utc(ledger.month.year, ledger.month.month + offset),
-  );
-
   @override
   Widget build(BuildContext context) => Scaffold(
     body: PageBody(
@@ -47,7 +44,10 @@ class MonthPage extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       sliver: SliverList.list(
                         children: [
-                          _Summary(ledger.transactions),
+                          _Summary(
+                            ledger.transactions,
+                            isFiltered: ledger.isFiltered,
+                          ),
                           const SizedBox(height: 20),
                           _CategoryTotals(ledger),
                         ],
@@ -63,10 +63,14 @@ class MonthPage extends StatelessWidget {
                     SliverToBoxAdapter(child: _UpdateNotice(updater)),
                     SliverToBoxAdapter(child: _Notice(ledger)),
                     if (!ledger.isSyncing)
-                      const SliverFillRemaining(
+                      SliverFillRemaining(
                         hasScrollBody: false,
                         child: Center(
-                          child: Text('No transactions this month'),
+                          child: Text(
+                            ledger.isFiltered
+                                ? 'No matching transactions'
+                                : 'No transactions this month',
+                          ),
                         ),
                       ),
                   ],
@@ -91,48 +95,81 @@ class MonthPage extends StatelessWidget {
     ),
   );
 
-  Widget _header(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
-    child: Row(
-      children: [
-        Expanded(
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: 'Previous month',
-                icon: const Icon(Icons.chevron_left),
-                onPressed: () => _showMonth(-1),
-              ),
-              Flexible(
-                child: Text(
-                  DateFormat.yMMMM().format(ledger.month),
-                  style: Theme.of(context).textTheme.titleLarge,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Next month',
-                icon: const Icon(Icons.chevron_right),
-                onPressed: () => _showMonth(1),
-              ),
-            ],
+  Widget _header(BuildContext context) {
+    final Ledger(:from, :to, :previousMonth, :nextMonth) = ledger;
+    final colors = BurnRateColors.of(context);
+    // Long dates get smaller on a narrow phone, instead of being cut off.
+    final title = Flexible(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          describeDates(from, to),
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Row(
+              children: [
+                if (ledger.isMonth) ...[
+                  IconButton(
+                    tooltip: 'Previous month',
+                    icon: const Icon(Icons.chevron_left),
+                    onPressed: previousMonth == null
+                        ? null
+                        : () => ledger.showMonth(previousMonth),
+                  ),
+                  title,
+                  IconButton(
+                    tooltip: 'Next month',
+                    icon: const Icon(Icons.chevron_right),
+                    onPressed: nextMonth == null
+                        ? null
+                        : () => ledger.showMonth(nextMonth),
+                  ),
+                ] else ...[
+                  const SizedBox(width: 12),
+                  title,
+                ],
+              ],
+            ),
           ),
-        ),
-        IconButton(
-          tooltip: 'Settings',
-          icon: const Icon(Icons.tune),
-          onPressed: () => openSettings(context),
-        ),
-      ],
-    ),
-  );
+          IconButton(
+            tooltip: 'Filter',
+            isSelected: ledger.isFiltered,
+            style: ledger.isFiltered
+                ? IconButton.styleFrom(
+                    backgroundColor: colors.accent,
+                    foregroundColor: colors.onAccent,
+                  )
+                : null,
+            icon: const Icon(Icons.filter_list),
+            onPressed: () => showFilterSheet(context, ledger),
+          ),
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => openSettings(context),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// What is spent of what was earned
 class _Summary extends StatelessWidget {
-  const _Summary(this.transactions);
+  const _Summary(this.transactions, {required this.isFiltered});
 
   final List<Transaction> transactions;
+
+  /// Whether some transactions are left out. Then comparing with what was
+  /// earned only makes sense if there are both.
+  final bool isFiltered;
 
   @override
   Widget build(BuildContext context) {
@@ -159,58 +196,61 @@ class _Summary extends StatelessWidget {
     }
     final money = MoneyFormat(currencyName: mainCurrency);
     final left = earned - spent;
+    final onlyEarned = isFiltered && spent == 0 && earned > 0;
     final share = spent >= earned ? 1.0 : spent / earned;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Spent', style: muted),
+        Text(onlyEarned ? 'Earned' : 'Spent', style: muted),
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            money.format(spent),
+            money.format(onlyEarned ? earned : spent),
             style: theme.textTheme.displayMedium!.copyWith(
               color: theme.colorScheme.onSurface,
             ),
           ),
         ),
-        const SizedBox(height: 10),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(7),
-          child: Container(
-            height: 14,
-            color: colors.track,
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: spent == 0 ? 0 : share,
-              heightFactor: 1,
-              child: ColoredBox(color: colors.bar),
+        if (!isFiltered || spent > 0 && earned > 0) ...[
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(7),
+            child: Container(
+              height: 14,
+              color: colors.track,
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: spent == 0 ? 0 : share,
+                heightFactor: 1,
+                child: ColoredBox(color: colors.bar),
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          width: double.infinity,
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 12,
-            children: [
-              Text(
-                'of ${money.format(earned)} earned',
-                style: muted.copyWith(fontFeatures: amountFeatures),
-              ),
-              Text(
-                left < 0
-                    ? '${money.format(-left)} over'
-                    : '${money.format(left)} left',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: amountFeatures,
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 12,
+              children: [
+                Text(
+                  'of ${money.format(earned)} earned',
+                  style: muted.copyWith(fontFeatures: amountFeatures),
                 ),
-              ),
-            ],
+                Text(
+                  left < 0
+                      ? '${money.format(-left)} over'
+                      : '${money.format(left)} left',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: amountFeatures,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
         for (final other in others)
           Padding(
             padding: const EdgeInsets.only(top: 10),
@@ -464,8 +504,16 @@ class _TransactionList extends StatelessWidget {
     );
   }
 
-  static String _day(DateTime date) =>
-      isToday(date) ? 'Today' : DateFormat('EEEE d').format(date);
+  String _day(DateTime date) {
+    if (isToday(date)) return 'Today';
+    return DateFormat(
+      ledger.isMonth
+          ? 'EEEE d'
+          : ledger.from.year == ledger.to.year
+          ? 'EEEE d MMMM'
+          : 'EEEE d MMMM y',
+    ).format(date);
+  }
 }
 
 class _TransactionRow extends StatelessWidget {

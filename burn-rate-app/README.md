@@ -25,9 +25,10 @@ flutter build apk
 | `lib/main.dart` | the entry points: the app, and `quickAdd` for the pop-up |
 | `lib/src/app.dart` | creates the client and the ledger, decides when to sync |
 | `lib/src/connection.dart` | server address and API key, kept in secure storage |
-| `lib/src/ledger.dart` | the state: categories, one month of transactions, sync |
+| `lib/src/ledger.dart` | the state: categories, the shown transactions, the filter, sync |
 | `lib/src/*_page.dart` | one file per screen |
 | `lib/src/transaction_sheet.dart` | the form to add and edit, also in the pop-up |
+| `lib/src/filter_sheet.dart` | the filter by dates and categories |
 | `lib/src/theme.dart` | colours, font and shapes |
 | `lib/src/background_sync.dart` | sync on Android while the app is closed |
 | `lib/src/updater.dart` | looks for a newer release |

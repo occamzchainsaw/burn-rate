@@ -56,18 +56,40 @@ class LocalStore {
     return rows.isEmpty ? null : _category(rows.single);
   }
 
-  /// From [from] up to and including [to], newest first
-  List<Transaction> transactions({DateTime? from, DateTime? to}) => [
+  /// From [from] up to and including [to], newest first. Empty [categoryIds]
+  /// stand for all categories.
+  List<Transaction> transactions({
+    DateTime? from,
+    DateTime? to,
+    Set<String> categoryIds = const {},
+  }) => [
     for (final row in _db.select(
-      'SELECT * FROM transactions WHERE date BETWEEN ? AND ? '
+      'SELECT * FROM transactions '
+      'WHERE date BETWEEN ? AND ? AND ${_isIn(categoryIds)} '
       'ORDER BY date DESC, rowid DESC',
       [
         from == null ? '0000' : formatDate(from),
         to == null ? '9999-12-31' : formatDate(to),
+        ...categoryIds,
       ],
     ))
       _transaction(row),
   ];
+
+  /// The first day of every month that has transactions, newest first. Empty
+  /// [categoryIds] stand for all categories.
+  List<DateTime> months({Set<String> categoryIds = const {}}) => [
+    for (final row in _db.select(
+      'SELECT DISTINCT substr(date, 1, 7) AS month FROM transactions '
+      'WHERE ${_isIn(categoryIds)} ORDER BY month DESC',
+      [...categoryIds],
+    ))
+      parseDate('${row['month']}-01'),
+  ];
+
+  static String _isIn(Set<String> categoryIds) => categoryIds.isEmpty
+      ? 'TRUE'
+      : 'category_id IN (${List.filled(categoryIds.length, '?').join(', ')})';
 
   Transaction? transactionById(String id) {
     final rows = _db.select('SELECT * FROM transactions WHERE id = ?', [id]);

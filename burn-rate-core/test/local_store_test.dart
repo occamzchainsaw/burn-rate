@@ -61,6 +61,35 @@ void main() {
     expect(store.transactionCounts(), {food.id: 5});
   });
 
+  test('filters transactions and months by category', () {
+    final food = addCategory('Food');
+    final rent = addCategory('Rent');
+    final salary = addCategory('Salary', TransactionType.income);
+    addTransaction(food, DateTime.utc(2026, 10, 31), note: 'food');
+    addTransaction(rent, DateTime.utc(2026, 12, 1), note: 'rent');
+    addTransaction(salary, DateTime.utc(2026, 12, 2), note: 'salary');
+    addTransaction(food, DateTime.utc(2027, 1, 1), note: 'food again');
+
+    List<String?> notes(Set<Category> categories) => [
+      for (final t in store.transactions(
+        to: DateTime.utc(2026, 12, 31),
+        categoryIds: {for (final c in categories) c.id},
+      ))
+        t.note,
+    ];
+    expect(notes({food}), ['food']);
+    expect(notes({food, salary}), ['salary', 'food']);
+    expect(notes({}), ['salary', 'rent', 'food']);
+
+    final [january, december, october] = [
+      DateTime.utc(2027),
+      DateTime.utc(2026, 12),
+      DateTime.utc(2026, 10),
+    ];
+    expect(store.months(), [january, december, october]);
+    expect(store.months(categoryIds: {food.id}), [january, october]);
+  });
+
   test('keeps category names unique per type, ignoring case', () {
     final food = addCategory('Food');
     addCategory('Food', TransactionType.income);

@@ -242,6 +242,67 @@ void main() {
     expect(find.text('this month'), findsOneWidget);
   });
 
+  testWidgets('filters by categories and dates', (tester) async {
+    final food = await addCategory('Food');
+    final rent = await addCategory('Rent');
+    final salary = await addCategory('Salary', TransactionType.income);
+    final secondOfMonth = DateTime.utc(now.year, now.month, 2);
+    await addTransaction(food, 1000, note: 'bread');
+    await addTransaction(food, 2000, date: secondOfMonth, note: 'cheese');
+    await addTransaction(rent, 90000, note: 'flat');
+    await addTransaction(salary, 500000, note: 'work');
+    await start(tester, connection: testConnection);
+    expect(_money('of 5 000,00 zł earned'), findsOneWidget);
+
+    final filter = find.byTooltip('Filter');
+    final show = find.widgetWithText(FilledButton, 'Show');
+    Finder choice(String text) => find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.text(text),
+    );
+
+    await tap(tester, filter);
+    await tap(tester, choice('Food'));
+    await tap(tester, show);
+    expect(find.text('bread'), findsOneWidget);
+    expect(find.text('cheese'), findsOneWidget);
+    expect(find.text('flat'), findsNothing);
+    expect(find.text('work'), findsNothing);
+    expect(_money('30,00 zł'), findsNWidgets(2), reason: 'spent, and on food');
+    expect(find.textContaining('earned'), findsNothing);
+
+    await tap(tester, filter);
+    await tap(tester, find.byIcon(Icons.calendar_today_outlined));
+    await tap(tester, find.text('2'));
+    await tap(tester, find.text('2'));
+    await tap(tester, find.text('OK'));
+    await tap(tester, show);
+    expect(
+      find.text(DateFormat('d MMMM y').format(secondOfMonth)),
+      findsOneWidget,
+    );
+    expect(find.text('bread'), findsNothing);
+    expect(find.text('cheese'), findsOneWidget);
+    expect(find.byTooltip('Previous month'), findsNothing);
+
+    await tap(tester, filter);
+    await tap(tester, choice('Food'));
+    await tap(tester, choice('Rent'));
+    await tap(tester, show);
+    expect(find.text('No matching transactions'), findsOneWidget);
+
+    await tap(tester, filter);
+    await tap(tester, find.text('Clear'));
+    expect(find.text(DateFormat.yMMMM().format(now)), findsOneWidget);
+    expect(_money('of 5 000,00 zł earned'), findsOneWidget);
+
+    await tap(tester, filter);
+    await tap(tester, choice('Salary'));
+    await tap(tester, show);
+    expect(find.text('Earned'), findsOneWidget);
+    expect(find.text('Spent'), findsNothing);
+  });
+
   testWidgets('edits and deletes a transaction', (tester) async {
     final food = await addCategory('Food');
     final pay = await addCategory('Pay', TransactionType.income);
