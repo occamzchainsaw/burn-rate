@@ -1,0 +1,28 @@
+name: burn_rate_app
+description: Burn Rate expense tracker app
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  burn_rate_core:
+    path: ../burn-rate-core
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  intl: ^0.20.3
+  material_ui: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  http: ^1.7.0
+  shelf: ^1.4.3
+  burn_rate_api:
+    path: ../burn-rate-api
+
+flutter:
+  uses-material-design: true
