@@ -1,10 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:burn_rate_shared/burn_rate_shared.dart';
 import 'package:shelf/shelf.dart';
 
 import '../errors.dart';
 import 'json.dart';
+
+Middleware sendApiVersion() => createMiddleware(
+  responseHandler: (response) =>
+      response.change(headers: {apiVersionHeader: '$apiVersion'}),
+);
 
 Middleware errorHandler() {
   return (Handler inner) {

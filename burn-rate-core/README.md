@@ -1,39 +1,18 @@
-<!--
-This README describes the package. If you publish this package to pub.dev,
-this README's contents appear on the landing page for your package.
+# burn_rate_core
 
-For information about how to write a good package README, see the guide for
-[writing package pages](https://dart.dev/tools/pub/writing-package-pages).
+Everything the Burn Rate app needs that isn't UI:
 
-For general information about developing packages, see the Dart guide for
-[creating packages](https://dart.dev/tools/pub/create-packages)
-and the Flutter guide for
-[developing packages and plugins](https://flutter.dev/to/develop-packages).
--->
+- `BurnRateClient`: typed client for `burn-rate-api`. It throws `ApiException`
+  when the server answers with an error, and `ApiConnectionException` when there
+  is no usable answer.
+- `LocalStore`: this device's own copy of all data in a SQLite file. Everything
+  can be read and changed without a server. Changes wait in it until they are
+  sent.
+- `Syncer`: sends the waiting changes and takes over what the server has. When
+  an item was changed on two devices, the last one to sync wins.
+- `MoneyFormat`: converts between text and integer minor units.
+- `totalsByCategory`, `totalForCategory`, `monthlySummaries`: pure functions
+  over a list of transactions. They never add different currencies together.
 
-TODO: Put a short description of the package here that helps potential users
-know whether this package might be useful for them.
-
-## Features
-
-TODO: List what your package can do. Maybe include images, gifs, or videos.
-
-## Getting started
-
-TODO: List prerequisites and provide or point to information on how to
-start using the package.
-
-## Usage
-
-TODO: Include short and useful examples for package users. Add longer examples
-to `/example` folder.
-
-```dart
-const like = 'sample';
-```
-
-## Additional information
-
-TODO: Tell users more about the package: where to find more information, how to
-contribute to the package, how to file issues, what response they can expect
-from the package authors, and more.
+See [example/burn_rate_core_example.dart](example/burn_rate_core_example.dart).
+`bin/try.dart` is a quick manual run against a server on `localhost:8080`.

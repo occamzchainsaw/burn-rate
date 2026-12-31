@@ -3,9 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:burn_rate_api/burn_rate_api.dart';
-import 'package:burn_rate_api/src/db/database.dart';
-import 'package:burn_rate_api/src/repositories/sqlite_category_repository.dart';
-import 'package:burn_rate_api/src/repositories/sqlite_transaction_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:test/test.dart';
@@ -42,15 +39,23 @@ void main() {
     group('running server', () {
       late Process process;
       late String baseUrl;
+      late String apiKey;
 
       setUp(() async {
+        final generated = await Process.run('dart', [
+          'run',
+          'bin/generate_key.dart',
+        ]);
+        apiKey = (generated.stdout as String).trim();
+        expect(apiKey, hasLength(44));
+
         process = await Process.start(
           'dart',
           ['run', 'bin/server.dart'],
           environment: {
             'PORT': '0',
             'BURN_RATE_DB': ':memory:',
-            'BURN_RATE_API_KEY': _testApiKey,
+            'BURN_RATE_API_KEY': apiKey,
           },
         );
 
@@ -82,11 +87,16 @@ void main() {
 
         final missing = await http.get(
           Uri.parse('$baseUrl/foobar'),
-          headers: {'authorization': 'Bearer $_testApiKey'},
+          headers: {'authorization': 'Bearer $apiKey'},
         );
         expect(missing.statusCode, 404);
         expect(jsonDecode(missing.body), {'error': 'No route for GET /foobar'});
       });
+
+      test('stops cleanly on SIGTERM', () async {
+        process.kill();
+        expect(await process.exitCode, 0);
+      }, testOn: '!windows');
     });
   });
 
@@ -94,6 +104,7 @@ void main() {
     return (
       InMemoryTransactionRepository(),
       InMemoryCategoryRepository(),
+      () => const SyncState('test', 1),
       () {},
     );
   });
@@ -103,14 +114,57 @@ void main() {
     return (
       SqliteTransactionRepository(db),
       SqliteCategoryRepository(db),
+      () => readSyncState(db),
       db.close,
     );
+  });
+
+  test('a snapshot is only sent again after a change', () async {
+    final db = openDatabase(':memory:');
+    addTearDown(db.close);
+    final server = await shelf_io.serve(
+      buildHandler(
+        SqliteTransactionRepository(db),
+        SqliteCategoryRepository(db),
+        readSyncState: () => readSyncState(db),
+        apiKey: _testApiKey,
+        logging: false,
+      ),
+      InternetAddress.loopbackIPv4,
+      0,
+    );
+    addTearDown(server.close);
+    final url = Uri.parse('http://127.0.0.1:${server.port}/api/v1/snapshot');
+    Future<http.Response> get([String? etag]) => http.get(
+      url,
+      headers: {'authorization': 'Bearer $_testApiKey', 'if-none-match': ?etag},
+    );
+
+    final first = await get();
+    expect(first.statusCode, 200);
+    final again = await get(first.headers['etag']);
+    expect(again.statusCode, 304);
+    expect(again.body, isEmpty);
+
+    db.execute("INSERT INTO categories VALUES ('c', 'Food', 'expense')");
+    final changed = await get(first.headers['etag']);
+    expect(changed.statusCode, 200);
+    final before = jsonDecode(first.body) as Map<String, dynamic>;
+    final after = jsonDecode(changed.body) as Map<String, dynamic>;
+    expect(after['databaseId'], before['databaseId']);
+    expect(after['revision'], greaterThan(before['revision'] as int));
+    expect(after['categories'], hasLength(1));
   });
 }
 
 void _runApiSuite(
   String suiteName,
-  (TransactionRepository, CategoryRepository, FutureOr<void> Function() dispose)
+  (
+    TransactionRepository,
+    CategoryRepository,
+    SyncState Function() readSyncState,
+    FutureOr<void> Function() dispose,
+  )
   Function()
   createRepos,
 ) {
@@ -122,11 +176,13 @@ void _runApiSuite(
     const authHeaders = {'authorization': 'Bearer $_testApiKey'};
 
     setUp(() async {
-      final (transactionsRepo, categoriesRepo, dispose) = createRepos();
+      final (transactionsRepo, categoriesRepo, readSyncState, dispose) =
+          createRepos();
       disposeRepos = dispose;
       final handler = buildHandler(
         transactionsRepo,
         categoriesRepo,
+        readSyncState: readSyncState,
         apiKey: _testApiKey,
         logging: false,
       );
@@ -382,11 +438,11 @@ void _runApiSuite(
             'type': 'income',
           });
 
-          final missingRes = await putJson('/api/v1/categories/missing-id', {
+          final missingRes = await putJson('/api/v1/categories/not-a-uuid', {
             'name': 'Other',
             'type': 'expense',
           });
-          expect(missingRes.statusCode, 404);
+          expect(missingRes.statusCode, 400);
         },
       );
 
@@ -417,6 +473,40 @@ void _runApiSuite(
         final after = await getAuth('/api/v1/categories/${cat['id']}');
         expect(after.statusCode, 200);
         expect(jsonDecode(after.body)['type'], 'expense');
+      });
+
+      test('names are unique per type, ignoring case', () async {
+        final food = await createCategory(name: 'Żywność', type: 'expense');
+        final other = await createCategory(name: 'Other', type: 'expense');
+        await createCategory(name: 'Other', type: 'income');
+
+        final duplicate = await postJson('/api/v1/categories', {
+          'name': ' żYWNOŚĆ ',
+          'type': 'expense',
+        });
+        expect(duplicate.statusCode, 409);
+        expect(decodeError(duplicate), {
+          'error': "An expense category named 'Żywność' already exists",
+        });
+
+        final rename = await putJson('/api/v1/categories/${other['id']}', {
+          'name': 'żywność',
+          'type': 'expense',
+        });
+        expect(rename.statusCode, 409);
+
+        final typeChange = await putJson('/api/v1/categories/${other['id']}', {
+          'name': 'other',
+          'type': 'income',
+        });
+        expect(typeChange.statusCode, 409);
+
+        final ownCase = await putJson('/api/v1/categories/${food['id']}', {
+          'name': 'ŻYWNOŚĆ',
+          'type': 'expense',
+        });
+        expect(ownCase.statusCode, 200);
+        expect(jsonDecode(ownCase.body)['name'], 'ŻYWNOŚĆ');
       });
 
       test(
@@ -659,53 +749,105 @@ void _runApiSuite(
         },
       );
 
-      test('PUT /api/v1/transactions/{id} replaces transaction, validates, or returns 404', () async {
-        final expCat = await createCategory(name: 'Coffee', type: 'expense');
-        final incCat = await createCategory(name: 'Refund', type: 'income');
-        final tx = await createTransaction(
-          categoryId: expCat['id'] as String,
-          type: 'expense',
-          amount: 1500,
-          note: 'Latte',
-        );
+      test(
+        'PUT /api/v1/transactions/{id} replaces transaction and validates',
+        () async {
+          final expCat = await createCategory(name: 'Coffee', type: 'expense');
+          final incCat = await createCategory(name: 'Refund', type: 'income');
+          final tx = await createTransaction(
+            categoryId: expCat['id'] as String,
+            type: 'expense',
+            amount: 1500,
+            note: 'Latte',
+          );
 
-        final updated = await putJson('/api/v1/transactions/${tx['id']}', {
-          'type': 'income',
-          'amount': 1500,
-          'currency': 'USD',
-          'categoryId': incCat['id'],
-          'date': '2026-11-17',
-          'note': null,
-        });
-        expect(updated.statusCode, 200, reason: updated.body);
-        expect(jsonDecode(updated.body), {
-          'id': tx['id'],
-          'type': 'income',
-          'amount': 1500,
-          'currency': 'USD',
-          'categoryId': incCat['id'],
-          'date': '2026-11-17',
-          'note': null,
-        });
+          final updated = await putJson('/api/v1/transactions/${tx['id']}', {
+            'type': 'income',
+            'amount': 1500,
+            'currency': 'USD',
+            'categoryId': incCat['id'],
+            'date': '2026-11-17',
+            'note': null,
+          });
+          expect(updated.statusCode, 200, reason: updated.body);
+          expect(jsonDecode(updated.body), {
+            'id': tx['id'],
+            'type': 'income',
+            'amount': 1500,
+            'currency': 'USD',
+            'categoryId': incCat['id'],
+            'date': '2026-11-17',
+            'note': null,
+          });
 
-        final mismatched = await putJson('/api/v1/transactions/${tx['id']}', {
-          'type': 'expense',
-          'amount': 1500,
-          'currency': 'USD',
-          'categoryId': incCat['id'],
-          'date': '2026-11-17',
-        });
-        expect(mismatched.statusCode, 400);
+          final mismatched = await putJson('/api/v1/transactions/${tx['id']}', {
+            'type': 'expense',
+            'amount': 1500,
+            'currency': 'USD',
+            'categoryId': incCat['id'],
+            'date': '2026-11-17',
+          });
+          expect(mismatched.statusCode, 400);
 
-        final missing = await putJson('/api/v1/transactions/missing-id', {
-          'type': 'expense',
-          'amount': 1500,
-          'currency': 'USD',
-          'categoryId': expCat['id'],
-          'date': '2026-11-17',
-        });
-        expect(missing.statusCode, 404);
-      });
+          final missing = await putJson('/api/v1/transactions/not-a-uuid', {
+            'type': 'expense',
+            'amount': 1500,
+            'currency': 'USD',
+            'categoryId': expCat['id'],
+            'date': '2026-11-17',
+          });
+          expect(missing.statusCode, 400);
+        },
+      );
+
+      test(
+        'PUT with a new id creates once, however often it is sent',
+        () async {
+          const categoryId = '6b0f4f0e-51a6-4d3e-9a44-0d6f0f6a1c01';
+          const id = '6b0f4f0e-51a6-4d3e-9a44-0d6f0f6a1c02';
+          final category = {'name': 'Food', 'type': 'expense'};
+          final transaction = {
+            'type': 'expense',
+            'amount': 1500,
+            'currency': 'PLN',
+            'categoryId': categoryId,
+            'date': '2026-11-17',
+            'note': null,
+          };
+
+          for (final status in [201, 200]) {
+            final res = await putJson(
+              '/api/v1/categories/$categoryId',
+              category,
+            );
+            expect(res.statusCode, status, reason: res.body);
+            expect(jsonDecode(res.body), {'id': categoryId, ...category});
+          }
+          for (final status in [201, 200]) {
+            final res = await putJson('/api/v1/transactions/$id', transaction);
+            expect(res.statusCode, status, reason: res.body);
+            expect(jsonDecode(res.body), {'id': id, ...transaction});
+          }
+
+          final snapshot = await getAuth('/api/v1/snapshot');
+          expect(jsonDecode(snapshot.body), {
+            'databaseId': isNotEmpty,
+            'revision': isPositive,
+            'categories': [
+              {'id': categoryId, ...category},
+            ],
+            'transactions': [
+              {'id': id, ...transaction},
+            ],
+          });
+
+          final taken = await putJson(
+            '/api/v1/categories/6b0f4f0e-51a6-4d3e-9a44-0d6f0f6a1c03',
+            {'name': 'food', 'type': 'expense'},
+          );
+          expect(taken.statusCode, 409);
+        },
+      );
 
       test(
         'DELETE /api/v1/transactions/{id} deletes transaction or returns 404',

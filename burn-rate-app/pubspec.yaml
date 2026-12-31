@@ -1,0 +1,50 @@
+name: burn_rate_app
+description: Burn Rate expense tracker app
+publish_to: 'none'
+version: 0.2.0+2
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  burn_rate_core:
+    path: ../burn-rate-core
+  connectivity_plus: ^7.3.2
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
+  intl: ^0.20.3
+  material_ui: ^1.1.0
+  path_provider: ^2.1.7
+  url_launcher: ^6.3.3
+  workmanager: ^0.10.11
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  shelf: ^1.4.3
+  sqlite3: ^3.9.2
+  burn_rate_api:
+    path: ../burn-rate-api
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon.png
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: Google Sans Flex
+      fonts:
+        - asset: assets/fonts/GoogleSansFlex-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/GoogleSansFlex-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/GoogleSansFlex-SemiBold.ttf
+          weight: 600
+    # The same typeface, drawn for large sizes
+    - family: Google Sans Flex Display
+      fonts:
+        - asset: assets/fonts/GoogleSansFlexDisplay-SemiBold.ttf
+          weight: 600

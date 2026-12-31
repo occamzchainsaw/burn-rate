@@ -1,0 +1,210 @@
+# Every pull request and every change on main is tested and built, and tried on an emulated phone.
+# A tag such as v0.3.0 also makes a draft release. The apps offer it once the draft is published.
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        name: Take the version from the tag
+        run: |
+          version=0.0.2
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; fi
+          [[ $version =~ ^([0-9]+)\.([0-9]{1,2})\.([0-9]{1,2})$ ]] || { echo "The tag should look like v1.2.3"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Android compares this number. 1.2.3 is 10203.
+          echo "code=$((BASH_REMATCH[1] * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]}))" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/flutter
+      - name: Server and shared code
+        run: |
+          for package in burn-rate-shared burn-rate-api burn-rate-core; do
+            echo "::group::$package"
+            (cd $package && dart pub get && dart format --output none --set-exit-if-changed . && dart analyze --fatal-infos && dart test)
+            echo "::endgroup::"
+          done
+      - name: App
+        working-directory: burn-rate-app
+        run: |
+          flutter pub get --enforce-lockfile
+          dart format --output none --set-exit-if-changed lib test
+          flutter analyze
+          flutter test
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+      CODE: ${{ needs.test.outputs.code }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_PASSWORD || 'throwaway' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/flutter
+      - name: Get the key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          file=$RUNNER_TEMP/release.keystore
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ -n "$KEYSTORE" ] || { echo "The secret ANDROID_KEYSTORE is missing"; exit 1; }
+            base64 -d <<< "$KEYSTORE" > "$file"
+          else
+            # Without a key, each of the two builds below would get another one, and Android refuses the update.
+            keytool -genkeypair -keystore "$file" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias app -keyalg RSA -keysize 2048 -dname "CN=Test"
+          fi
+          echo "ANDROID_KEYSTORE_FILE=$file" >> "$GITHUB_ENV"
+      - name: Build the APK
+        working-directory: burn-rate-app
+        run: |
+          mkdir ../apk ../old
+          flutter build apk --release --build-name=$VERSION --build-number=$CODE --dart-define=APP_VERSION=$VERSION
+          mv build/app/outputs/flutter-apk/app-release.apk ../apk/BurnRate.apk
+          # The same app as an older version, to try the update on the emulated phone.
+          flutter build apk --release --build-name=0.0.1 --build-number=1 --dart-define=APP_VERSION=0.0.1 \
+            --dart-define=UPDATE_FEED=http://127.0.0.1:8000/latest.json
+          mv build/app/outputs/flutter-apk/app-release.apk ../old/old.apk
+      - run: |
+          tools=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $tools/aapt2 dump badging apk/BurnRate.apk | head -1
+          key() { $tools/apksigner verify --print-certs "$1" | grep SHA-256; }
+          key apk/BurnRate.apk
+          [ "$(key apk/BurnRate.apk)" = "$(key old/old.apk)" ] || { echo "The two APKs have different keys"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with: { name: release-android, path: apk, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { name: old-android, path: old, if-no-files-found: error, retention-days: 1 }
+
+  # Updates and uses the app on an emulated phone, with a real server. The pictures show what it looked like.
+  phone:
+    needs: [test, android]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { pattern: "*-android", path: files, merge-multiple: true }
+      - run: docker build -f burn-rate-api/Dockerfile -t burn-rate .
+      - name: Start an Android emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools
+          # Otherwise avdmanager writes the phone to one folder and the emulator looks in another.
+          export ANDROID_AVD_HOME=$HOME/.android/avd
+          mkdir -p "$ANDROID_AVD_HOME"
+          (yes 2> /dev/null || true) | sdkmanager --install emulator platform-tools "system-images;android-35;google_apis;x86_64" > /dev/null
+          echo no | avdmanager create avd -n phone -k "system-images;android-35;google_apis;x86_64" -d pixel_6
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          for i in $(seq 120); do
+            [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && exit 0
+            kill -0 $! 2> /dev/null || break
+            sleep 2
+          done
+          cat emulator.log; df -h /; exit 1
+      - run: PATH=$PATH:$ANDROID_HOME/platform-tools python3 .github/workflows/phone.py files "$VERSION"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: phone-pictures, path: pictures }
+
+  desktop:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, platform: linux, bundle: build/linux/x64/release/bundle }
+          - { os: windows-latest, platform: windows, bundle: build/windows/x64/runner/Release }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run: { shell: bash, working-directory: burn-rate-app }
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/flutter
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev xvfb xdotool
+      - run: |
+          flutter build ${{ matrix.platform }} --release --build-name=$VERSION --dart-define=APP_VERSION=$VERSION
+          mkdir ../out && mv ${{ matrix.bundle }} ../burn-rate
+      - name: Check that it starts, and pack it
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          xvfb-run bash -c './burn-rate/burn_rate_app & sleep 10; xdotool search --name "^Burn Rate$"'
+          tar -czf out/BurnRate-linux-x64.tar.gz burn-rate
+      - name: Check that it starts, and pack it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: .
+        run: |
+          # Not every PC has these.
+          Copy-Item "$env:WINDIR\System32\msvcp140.dll", "$env:WINDIR\System32\vcruntime140.dll", "$env:WINDIR\System32\vcruntime140_1.dll" burn-rate
+          $app = Start-Process burn-rate/burn_rate_app.exe -PassThru
+          Start-Sleep 15
+          $app.Refresh()
+          "Window: '$($app.MainWindowTitle)'"
+          if ($app.HasExited -or $app.MainWindowTitle -ne "Burn Rate") { exit 1 }
+          $app.Kill()
+          $app.WaitForExit()
+          Compress-Archive burn-rate out/BurnRate-windows-x64.zip
+      - uses: actions/upload-artifact@v7
+        with: { name: "release-${{ matrix.platform }}", path: out, if-no-files-found: error }
+
+  server:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f burn-rate-api/Dockerfile --build-arg VERSION=$VERSION -t $IMAGE:$VERSION -t $IMAGE:latest .
+      - name: Check that it starts with compose.yaml
+        run: |
+          echo "BURN_RATE_API_KEY=$(openssl rand -hex 32)" > .env
+          docker compose up -d --pull never
+          curl --retry 10 --retry-all-errors --retry-delay 1 -fsS localhost:8080/health
+          docker compose logs | grep "Burn Rate $VERSION"
+      # The server is updated before the apps, so it doesn't wait for the draft to be published.
+      - if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io -u ${{ github.actor }} --password-stdin <<< "$TOKEN"
+          docker push --all-tags $IMAGE
+
+  # Last, when everything has been built and tried.
+  release:
+    if: github.ref_type == 'tag'
+    needs: [phone, desktop, server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: files, pattern: "release-*", merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # A tag made on GitHub's website already comes with a release.
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" files/* --clobber

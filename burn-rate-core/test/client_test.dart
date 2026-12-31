@@ -7,6 +7,19 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
+http.Response _response(
+  String body,
+  int status, {
+  Map<String, String> headers = const {},
+  String? reasonPhrase,
+  int version = apiVersion,
+}) => http.Response(
+  body,
+  status,
+  headers: {apiVersionHeader: '$version', ...headers},
+  reasonPhrase: reasonPhrase,
+);
+
 void main() {
   final baseUrl = Uri.parse('http://localhost:8080');
   const apiKey = 'test-api-key-0123456789012345678';
@@ -21,18 +34,18 @@ void main() {
         seenContentTypes[request.method] = request.headers['content-type'];
 
         if (request.method == 'GET') {
-          return http.Response(jsonEncode([]), 200);
+          return _response(jsonEncode([]), 200);
         }
         if (request.method == 'POST' || request.method == 'PUT') {
-          return http.Response(
+          return _response(
             jsonEncode({'id': 'c-1', 'name': 'Food', 'type': 'expense'}),
             request.method == 'POST' ? 201 : 200,
           );
         }
         if (request.method == 'DELETE') {
-          return http.Response('', 204);
+          return _response('', 204);
         }
-        return http.Response('unexpected', 500);
+        return _response('unexpected', 500);
       });
 
       final client = BurnRateClient(baseUrl, httpClient: mock, apiKey: apiKey);
@@ -42,7 +55,7 @@ void main() {
       await client.categories.create(
         const CategoryDraft(name: 'Food', type: TransactionType.expense),
       );
-      await client.categories.replace(
+      await client.categories.put(
         'c-1',
         const CategoryDraft(name: 'Food', type: TransactionType.expense),
       );
@@ -61,7 +74,7 @@ void main() {
       late http.Request captured;
       final mock = MockClient((request) async {
         captured = request;
-        return http.Response(jsonEncode([]), 200);
+        return _response(jsonEncode([]), 200);
       });
 
       final client = BurnRateClient(baseUrl, httpClient: mock);
@@ -81,31 +94,31 @@ void main() {
           calls.add((request.method, request.url, request.body));
           switch ((request.method, request.url.path)) {
             case ('GET', '/api/v1/categories'):
-              return http.Response(
+              return _response(
                 jsonEncode([
                   {'id': 'c-1', 'name': 'Salary', 'type': 'income'},
                 ]),
                 200,
               );
             case ('GET', '/api/v1/categories/c-1'):
-              return http.Response(
+              return _response(
                 jsonEncode({'id': 'c-1', 'name': 'Salary', 'type': 'income'}),
                 200,
               );
             case ('POST', '/api/v1/categories'):
-              return http.Response(
+              return _response(
                 jsonEncode({'id': 'c-2', 'name': 'Food', 'type': 'expense'}),
                 201,
               );
             case ('PUT', '/api/v1/categories/c-2'):
-              return http.Response(
+              return _response(
                 jsonEncode({'id': 'c-2', 'name': 'Dining', 'type': 'expense'}),
                 200,
               );
             case ('DELETE', '/api/v1/categories/c-2'):
-              return http.Response('', 204);
+              return _response('', 204);
             default:
-              return http.Response('not found', 404);
+              return _response('not found', 404);
           }
         });
 
@@ -130,7 +143,7 @@ void main() {
         );
         expect(created.id, 'c-2');
 
-        final replaced = await client.categories.replace(
+        final replaced = await client.categories.put(
           'c-2',
           const CategoryDraft(name: 'Dining', type: TransactionType.expense),
         );
@@ -173,12 +186,12 @@ void main() {
         calls.add((request.method, request.url, request.body));
         if (request.method == 'GET' &&
             request.url.path == '/api/v1/transactions') {
-          return http.Response(jsonEncode([sampleTx]), 200);
+          return _response(jsonEncode([sampleTx]), 200);
         }
         if (request.method == 'DELETE') {
-          return http.Response('', 204);
+          return _response('', 204);
         }
-        return http.Response(
+        return _response(
           jsonEncode(sampleTx),
           request.method == 'POST' ? 201 : 200,
         );
@@ -206,7 +219,7 @@ void main() {
       );
       await client.transactions.create(draft);
       await client.transactions.getById('t-1');
-      await client.transactions.replace('t-1', draft);
+      await client.transactions.put('t-1', draft);
       await client.transactions.delete('t-1');
 
       expect(calls[0].$2.queryParameters, {
@@ -230,7 +243,7 @@ void main() {
 
     test('maps JSON error responses to ApiException', () async {
       final mock = MockClient(
-        (_) async => http.Response(
+        (_) async => _response(
           jsonEncode({'error': 'Category c-9 not found'}),
           404,
           reasonPhrase: 'Not Found',
@@ -254,7 +267,7 @@ void main() {
       'falls back to reasonPhrase or HTTP status for non-JSON errors',
       () async {
         final mockWithPhrase = MockClient(
-          (_) async => http.Response(
+          (_) async => _response(
             '<html>Bad Gateway</html>',
             502,
             reasonPhrase: 'Bad Gateway',
@@ -273,7 +286,7 @@ void main() {
         );
 
         final mockWithoutPhrase = MockClient(
-          (_) async => http.Response(jsonEncode({'detail': 'oops'}), 500),
+          (_) async => _response(jsonEncode({'detail': 'oops'}), 500),
         );
         final client2 = BurnRateClient(baseUrl, httpClient: mockWithoutPhrase);
         addTearDown(client2.close);
@@ -288,6 +301,61 @@ void main() {
         );
       },
     );
+
+    test('times out when the response body never finishes', () async {
+      final body = StreamController<List<int>>();
+      addTearDown(body.close);
+      final client = BurnRateClient(
+        baseUrl,
+        httpClient: MockClient.streaming(
+          (_, _) async => http.StreamedResponse(body.stream, 200),
+        ),
+        timeout: const Duration(milliseconds: 20),
+      );
+      addTearDown(client.close);
+
+      await expectLater(
+        () => client.categories.list(),
+        throwsA(isA<ApiConnectionException>()),
+      );
+    });
+
+    test('reports a non-JSON success as ApiConnectionException', () async {
+      final client = BurnRateClient(
+        baseUrl,
+        httpClient: MockClient(
+          (_) async => http.Response('<html>Router login</html>', 200),
+        ),
+      );
+      addTearDown(client.close);
+
+      await expectLater(
+        () => client.categories.list(),
+        throwsA(
+          isA<ApiConnectionException>().having(
+            (e) => e.message,
+            'message',
+            contains('not from a Burn Rate server'),
+          ),
+        ),
+      );
+    });
+
+    test('says when the server is older than the app', () async {
+      for (final status in [200, 404]) {
+        final client = BurnRateClient(
+          baseUrl,
+          httpClient: MockClient(
+            (_) async => _response('[]', status, version: apiVersion - 1),
+          ),
+        );
+        addTearDown(client.close);
+        await expectLater(
+          client.categories.list(),
+          throwsA(isA<ServerTooOldException>()),
+        );
+      }
+    });
 
     test(
       'wraps transport errors and timeouts in ApiConnectionException',
@@ -311,7 +379,7 @@ void main() {
 
         final slowMock = MockClient((_) async {
           await Future<void>.delayed(const Duration(milliseconds: 200));
-          return http.Response('[]', 200);
+          return _response('[]', 200);
         });
         final client2 = BurnRateClient(
           baseUrl,

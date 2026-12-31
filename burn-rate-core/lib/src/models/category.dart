@@ -16,6 +16,8 @@ class Category {
   final String name;
   final TransactionType type;
 
+  CategoryDraft get draft => CategoryDraft(name: name, type: type);
+
   factory Category.fromJson(Map<String, Object?> json) => Category(
     id: json['id'] as String,
     name: json['name'] as String,

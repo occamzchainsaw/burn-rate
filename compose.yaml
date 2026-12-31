@@ -1,0 +1,16 @@
+name: burn-rate
+
+services:
+  api:
+    image: ghcr.io/occamzchainsaw/burn-rate:${BURN_RATE_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      BURN_RATE_API_KEY: ${BURN_RATE_API_KEY:?Set it in .env, see burn-rate-api/README.md}
+    ports:
+      # Only this machine can connect. Tailscale forwards to it.
+      - 127.0.0.1:${BURN_RATE_PORT:-8080}:8080
+    volumes:
+      - data:/data
+
+volumes:
+  data:

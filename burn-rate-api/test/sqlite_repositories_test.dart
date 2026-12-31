@@ -1,20 +1,17 @@
 import 'dart:io';
 
 import 'package:burn_rate_api/burn_rate_api.dart';
-import 'package:burn_rate_api/src/db/database.dart';
-import 'package:burn_rate_api/src/repositories/sqlite_category_repository.dart';
-import 'package:burn_rate_api/src/repositories/sqlite_transaction_repository.dart';
 import 'package:burn_rate_shared/burn_rate_shared.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('openDatabase', () {
-    test('initializes schema, sets userVersion = 1, and enables foreign keys', () {
+    test('initializes schema, sets userVersion, and enables foreign keys', () {
       final db = openDatabase(':memory:');
       addTearDown(db.close);
 
-      expect(db.userVersion, 1);
+      expect(db.userVersion, schemaVersion);
       final fk = db.select('PRAGMA foreign_keys');
       expect(fk.single.values.single, 1);
 
@@ -55,7 +52,7 @@ void main() {
 
         final db2 = openDatabase(dbPath);
         addTearDown(db2.close);
-        expect(db2.userVersion, 1);
+        expect(db2.userVersion, schemaVersion);
 
         final categories2 = SqliteCategoryRepository(db2);
         final transactions2 = SqliteTransactionRepository(db2);
@@ -74,6 +71,73 @@ void main() {
         expect(fetchedTx.note, 'Market');
       },
     );
+
+    test(
+      'step 2 renames existing duplicates and enforces unique names',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('burn_rate_db_test_');
+        addTearDown(() => dir.delete(recursive: true));
+        final dbPath = '${dir.path}/burn_rate.db';
+
+        final v1 = sqlite3.open(dbPath);
+        v1.execute('''
+        CREATE TABLE categories (
+          id   TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          type TEXT NOT NULL CHECK (type IN ('expense', 'income'))
+        ) STRICT;
+        INSERT INTO categories VALUES
+          ('aaaaaaaa-1', 'Food', 'expense'),
+          ('bbbbbbbb-2', 'food', 'expense'),
+          ('cccccccc-3', 'Food', 'expense'),
+          ('dddddddd-4', 'Food', 'income');
+        CREATE TABLE transactions (id TEXT PRIMARY KEY) STRICT;
+        PRAGMA user_version = 1;
+      ''');
+        v1.close();
+
+        final db = openDatabase(dbPath);
+        addTearDown(db.close);
+
+        expect(db.userVersion, schemaVersion);
+        expect(
+          [
+            for (final row in db.select(
+              'SELECT name FROM categories ORDER BY id',
+            ))
+              row['name'],
+          ],
+          ['Food', 'food (bbbbbbbb)', 'Food (cccccccc)', 'Food'],
+        );
+        expect(
+          () => db.execute(
+            "INSERT INTO categories VALUES ('e', 'FOOD', 'expense')",
+          ),
+          throwsA(isA<SqliteException>()),
+        );
+      },
+    );
+
+    test('every write raises the revision, and the id stays', () {
+      final db = openDatabase(':memory:');
+      addTearDown(db.close);
+
+      final seen = [readSyncState(db)];
+      for (final sql in [
+        "INSERT INTO categories VALUES ('c', 'Food', 'expense')",
+        "INSERT INTO transactions VALUES ('t', 'expense', 1, 'PLN', 'c', '2026-01-01', NULL)",
+        "UPDATE transactions SET amount = 2",
+        "UPDATE categories SET name = 'Eating'",
+        "DELETE FROM transactions",
+        "DELETE FROM categories",
+      ]) {
+        db.execute(sql);
+        seen.add(readSyncState(db));
+      }
+
+      expect({for (final state in seen) state.databaseId}, hasLength(1));
+      expect([for (final state in seen) state.revision], [1, 2, 3, 4, 5, 6, 7]);
+    });
   });
 
   group('SqliteCategoryRepository', () {

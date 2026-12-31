@@ -28,8 +28,8 @@ class SqliteCategoryRepository implements CategoryRepository {
   }
 
   @override
-  Future<Category> create(CategoryInput input) async {
-    final category = Category.fromInput(_uuid.v4(), input);
+  Future<Category> create(CategoryInput input, {String? id}) async {
+    final category = Category.fromInput(id ?? _uuid.v4(), input);
     _db.execute('INSERT INTO categories (id, name, type) VALUES (?, ?, ?)', [
       category.id,
       category.name,

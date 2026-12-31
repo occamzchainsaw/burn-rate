@@ -1,5 +1,6 @@
 import 'package:uuid/uuid.dart';
 import 'package:burn_rate_shared/burn_rate_shared.dart';
+
 import '../models/category.dart';
 import 'category_repository.dart';
 
@@ -8,8 +9,8 @@ class InMemoryCategoryRepository implements CategoryRepository {
   final _uuid = Uuid();
 
   @override
-  Future<Category> create(CategoryInput input) async {
-    final t = Category.fromInput(_uuid.v4(), input);
+  Future<Category> create(CategoryInput input, {String? id}) async {
+    final t = Category.fromInput(id ?? _uuid.v4(), input);
     _items[t.id] = t;
     return t;
   }
@@ -22,11 +23,7 @@ class InMemoryCategoryRepository implements CategoryRepository {
 
   @override
   Future<List<Category>> list({TransactionType? type}) async {
-    return _items.values
-        .where(
-          (t) => (type == null || t.type == type),
-        )
-        .toList()
+    return _items.values.where((t) => (type == null || t.type == type)).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
 

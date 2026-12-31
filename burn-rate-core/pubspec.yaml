@@ -1,6 +1,6 @@
 name: burn_rate_core
 description: Core lib for Burn Rate
-version: 1.0.0
+version: 1.1.0
 publish_to: none
 # repository: https://github.com/my_org/my_repo
 
@@ -13,7 +13,8 @@ dependencies:
   burn_rate_shared:
     path: ../burn-rate-shared
   intl: ^0.20.3
-  # path: ^1.9.0
+  sqlite3: ^3.9.2
+  uuid: ^4.6.0
 
 dev_dependencies:
   lints: ^6.0.0

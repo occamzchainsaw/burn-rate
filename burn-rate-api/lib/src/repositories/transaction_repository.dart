@@ -1,4 +1,5 @@
 import 'package:burn_rate_shared/burn_rate_shared.dart';
+
 import '../models/transaction.dart';
 
 // Storage abstraction
@@ -12,7 +13,8 @@ abstract interface class TransactionRepository {
 
   Future<Transaction?> getById(String id);
 
-  Future<Transaction> create(TransactionInput input);
+  /// Makes up an id unless given one
+  Future<Transaction> create(TransactionInput input, {String? id});
 
   /// Returns null if [id] doesn't exist
   Future<Transaction?> replace(String id, TransactionInput input);

@@ -8,7 +8,8 @@ abstract interface class CategoryRepository {
 
   Future<Category?> getById(String id);
 
-  Future<Category> create(CategoryInput input);
+  /// Makes up an id unless given one
+  Future<Category> create(CategoryInput input, {String? id});
 
   Future<Category?> replace(String id, CategoryInput input);
 

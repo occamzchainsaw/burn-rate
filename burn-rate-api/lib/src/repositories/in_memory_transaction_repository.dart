@@ -1,5 +1,6 @@
 import 'package:uuid/uuid.dart';
 import 'package:burn_rate_shared/burn_rate_shared.dart';
+
 import '../models/transaction.dart';
 import 'transaction_repository.dart';
 
@@ -8,8 +9,8 @@ class InMemoryTransactionRepository implements TransactionRepository {
   final _uuid = Uuid();
 
   @override
-  Future<Transaction> create(TransactionInput input) async {
-    final t = Transaction.fromInput(_uuid.v4(), input);
+  Future<Transaction> create(TransactionInput input, {String? id}) async {
+    final t = Transaction.fromInput(id ?? _uuid.v4(), input);
     _items[t.id] = t;
     return t;
   }

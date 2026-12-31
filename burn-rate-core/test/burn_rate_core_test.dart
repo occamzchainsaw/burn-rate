@@ -163,6 +163,26 @@ void main() {
       expect(fmt.parse(' 1 234,50 '), 123450);
     });
 
+    test('uses the number of decimals the currency has', () {
+      final jpy = MoneyFormat(locale: 'en_US', currencyName: 'JPY');
+      expect(jpy.format(4599), '¥4,599');
+      expect(jpy.formatPlain(4599), '4599');
+      expect(jpy.parse('4599'), 4599);
+      expect(jpy.parse('45.5'), isNull);
+
+      final kwd = MoneyFormat(locale: 'en_US', currencyName: 'KWD');
+      expect(kwd.parse('1.5'), 1500);
+      expect(kwd.formatPlain(1005), '1.005');
+    });
+
+    test('formatPlain round-trips through parse', () {
+      final fmt = MoneyFormat();
+      expect(fmt.formatPlain(123456), '1234,56');
+      for (final amount in [0, 5, 50, 100, 4599, 123456789]) {
+        expect(fmt.parse(fmt.formatPlain(amount)), amount);
+      }
+    });
+
     test('returns null for invalid amount strings', () {
       final fmt = MoneyFormat();
       for (final invalid in [
@@ -175,6 +195,7 @@ void main() {
         '.50',
         '12,34,56',
         '45.99 zł',
+        '9' * 13,
       ]) {
         expect(fmt.parse(invalid), isNull, reason: 'Input: "$invalid"');
       }
@@ -186,35 +207,73 @@ void main() {
       expect(totalsByCategory(const []), isEmpty);
     });
 
-    test('totalsByCategory aggregates amounts per category', () {
-      final transactions = [
+    test('totalsByCategory adds up per category and currency', () {
+      final totals = totalsByCategory([
         _tx(id: '1', categoryId: 'food', amount: 1500),
         _tx(id: '2', categoryId: 'rent', amount: 200000),
         _tx(id: '3', categoryId: 'food', amount: 2550),
-        _tx(id: '4', categoryId: 'coffee', amount: 1800),
-      ];
+        _tx(id: '4', categoryId: 'food', amount: 700, currency: 'EUR'),
+      ]);
 
-      final totals = totalsByCategory(transactions);
       expect(
-        {for (final t in totals) t.categoryId: t.total},
-        {'food': 4050, 'rent': 200000, 'coffee': 1800},
+        [for (final t in totals) (t.categoryId, t.currency, t.total)],
+        [('food', 'EUR', 700), ('rent', 'PLN', 200000), ('food', 'PLN', 4050)],
       );
     });
 
-    test('totalForCategory sums matching transactions or returns 0', () {
+    test('totalForCategory sums one currency or returns 0', () {
       final transactions = [
         _tx(id: '1', categoryId: 'food', amount: 1200),
         _tx(id: '2', categoryId: 'rent', amount: 50000),
         _tx(id: '3', categoryId: 'food', amount: 850),
+        _tx(id: '4', categoryId: 'food', amount: 99, currency: 'EUR'),
       ];
 
-      final foodTotal = totalForCategory(transactions, 'food');
-      expect(foodTotal.categoryId, 'food');
-      expect(foodTotal.total, 2050);
+      final food = totalForCategory(transactions, 'food', 'PLN');
+      expect(
+        (food.categoryId, food.currency, food.total),
+        ('food', 'PLN', 2050),
+      );
+      expect(totalForCategory(transactions, 'travel', 'PLN').total, 0);
+    });
 
-      final missingTotal = totalForCategory(transactions, 'travel');
-      expect(missingTotal.categoryId, 'travel');
-      expect(missingTotal.total, 0);
+    test('monthlySummaries returns empty list for empty iterable', () {
+      expect(monthlySummaries(const []), isEmpty);
+    });
+
+    test('monthlySummaries splits by month and currency', () {
+      const income = TransactionType.income;
+      final summaries = monthlySummaries([
+        _tx(id: '1', amount: 3000, date: DateTime.utc(2026, 12, 1)),
+        _tx(id: '2', amount: 1000, date: DateTime.utc(2026, 11, 30)),
+        _tx(id: '3', amount: 500, date: DateTime.utc(2026, 11, 1)),
+        _tx(
+          id: '4',
+          amount: 9000,
+          date: DateTime.utc(2026, 11, 10),
+          type: income,
+        ),
+        _tx(
+          id: '5',
+          amount: 250,
+          date: DateTime.utc(2026, 11, 5),
+          currency: 'EUR',
+        ),
+        _tx(id: '6', amount: 100, date: DateTime.utc(2025, 11, 5)),
+      ]);
+
+      expect(
+        [
+          for (final s in summaries)
+            (formatDate(s.month), s.currency, s.spent, s.earned, s.difference),
+        ],
+        [
+          ('2025-11-01', 'PLN', 100, 0, -100),
+          ('2026-11-01', 'EUR', 250, 0, -250),
+          ('2026-11-01', 'PLN', 1500, 9000, 7500),
+          ('2026-12-01', 'PLN', 3000, 0, -3000),
+        ],
+      );
     });
   });
 }

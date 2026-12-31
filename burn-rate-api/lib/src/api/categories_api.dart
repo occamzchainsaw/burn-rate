@@ -21,7 +21,7 @@ class CategoriesApi {
       ..get(_base, _list) // GET    /api/v1/categories?type=
       ..post(_base, _create) // POST   /api/v1/categories
       ..get('$_base/<id>', _get) // GET    /api/v1/categories/{id}
-      ..put('$_base/<id>', _replace) // PUT    /api/v1/categories/{id}
+      ..put('$_base/<id>', _put) // PUT    /api/v1/categories/{id}
       ..delete('$_base/<id>', _delete); // DELETE /api/v1/categories/{id}
   }
 
@@ -37,6 +37,7 @@ class CategoriesApi {
 
   Future<Response> _create(Request request) async {
     final input = CategoryInput.fromJson(await readJson(request));
+    await _checkNameIsFree(input);
     final created = await _categories.create(input);
     return jsonResponse(
       created,
@@ -51,12 +52,21 @@ class CategoriesApi {
     return jsonResponse(t);
   }
 
-  Future<Response> _replace(Request request, String id) async {
+  /// Replaces the category, or creates it with this id. Repeating the request
+  /// changes nothing.
+  Future<Response> _put(Request request, String id) async {
     final input = CategoryInput.fromJson(await readJson(request));
-    await _checkTypeChange(id, input);
-    final updated = await _categories.replace(id, input);
-    if (updated == null) throw NotFoundException('Category $id not found');
-    return jsonResponse(updated);
+    final existing = await _categories.getById(id);
+    if (existing == null) {
+      checkNewId(id);
+    } else {
+      await _checkTypeChange(existing, input);
+    }
+    await _checkNameIsFree(input, exceptId: id);
+    if (await _categories.replace(id, input) case final updated?) {
+      return jsonResponse(updated);
+    }
+    return jsonResponse(await _categories.create(input, id: id), status: 201);
   }
 
   Future<Response> _delete(Request request, String id) async {
@@ -74,14 +84,23 @@ class CategoriesApi {
     }
   }
 
-  Future<void> _checkTypeChange(String id, CategoryInput input) async {
-    final existing = await _categories.getById(id);
-    if (existing == null) return;
+  Future<void> _checkTypeChange(Category existing, CategoryInput input) async {
     if (existing.type != input.type &&
-        await _transactions.existsWithCategory(id)) {
+        await _transactions.existsWithCategory(existing.id)) {
       throw ConflictException(
         "Can't change type of '${existing.name}': transactions use it",
       );
+    }
+  }
+
+  Future<void> _checkNameIsFree(CategoryInput input, {String? exceptId}) async {
+    final name = input.name.toLowerCase();
+    for (final other in await _categories.list(type: input.type)) {
+      if (other.id != exceptId && other.name.toLowerCase() == name) {
+        throw ConflictException(
+          "An ${input.type.name} category named '${other.name}' already exists",
+        );
+      }
     }
   }
 }

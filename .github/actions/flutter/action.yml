@@ -1,0 +1,10 @@
+name: Set up Flutter
+description: Puts flutter and dart on the PATH. The only place that says which version releases are built with.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        git clone --quiet --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+        echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/flutter/bin/flutter" --version

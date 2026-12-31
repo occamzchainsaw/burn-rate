@@ -7,6 +7,6 @@ enum TransactionType {
       if (t.name == value) return t;
     }
     final allowed = TransactionType.values.map((t) => t.name).join(', ');
-    throw FormatException("'type' must be one of: $allowed");
+    throw FormatException('must be one of: $allowed');
   }
 }

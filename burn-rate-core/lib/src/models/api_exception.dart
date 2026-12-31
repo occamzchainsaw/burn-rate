@@ -7,6 +7,14 @@ class ApiException implements Exception {
   String toString() => 'ApiException($statusCode): $message';
 }
 
+/// The server can't do something that this app needs.
+class ServerTooOldException implements Exception {
+  const ServerTooOldException();
+
+  @override
+  String toString() => 'ServerTooOldException';
+}
+
 class ApiConnectionException implements Exception {
   const ApiConnectionException(this.message);
   final String message;

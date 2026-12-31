@@ -28,7 +28,8 @@ class CategoriesClient {
     return Category.fromJson(json as Map<String, dynamic>);
   }
 
-  Future<Category> replace(String id, CategoryDraft draft) async {
+  /// Replaces the category with [id], or creates it.
+  Future<Category> put(String id, CategoryDraft draft) async {
     final json = await _http.send('PUT', '$_path/$id', body: draft.toJson());
     return Category.fromJson(json as Map<String, dynamic>);
   }
