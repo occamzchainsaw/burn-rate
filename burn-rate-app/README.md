@@ -14,6 +14,7 @@ flutter build apk
 
 | Building for | Needs |
 |---|---|
+| Android | JDK 17 or newer, Android SDK |
 | Linux | `libgtk-3-dev`, `libsecret-1-dev`, and a keyring service such as gnome-keyring to run |
 | Windows | Visual Studio Build Tools with the C++ ATL component |
 
@@ -21,12 +22,53 @@ flutter build apk
 
 | File | |
 |---|---|
-| `lib/src/app.dart` | creates the client and the ledger, switches connections |
+| `lib/main.dart` | the entry points: the app, and `quickAdd` for the pop-up |
+| `lib/src/app.dart` | creates the client and the ledger, decides when to sync |
 | `lib/src/connection.dart` | server address and API key, kept in secure storage |
-| `lib/src/ledger.dart` | the state: categories and one month of transactions |
+| `lib/src/ledger.dart` | the state: categories, one month of transactions, sync |
 | `lib/src/*_page.dart` | one file per screen |
+| `lib/src/transaction_sheet.dart` | the form to add and edit, also in the pop-up |
+| `lib/src/theme.dart` | colours, font and shapes |
+| `lib/src/background_sync.dart` | sync on Android while the app is closed |
+| `lib/src/device.dart` | calls to the Kotlin side |
 
 `Ledger` is a `ChangeNotifier`. Pages listen to it and call its methods. It
-sends every change to the server and then loads the month again.
+writes every change to `LocalStore` of [burn-rate-core](../burn-rate-core) and
+reads the screen's data from there, so the server is never needed for that.
 
-The tests run the pages against the real API handlers with in-memory storage.
+## Sync
+
+```
+save ──►  LocalStore  ◄──►  Syncer  ◄──HTTP──►  server
+          (SQLite file)       ▲
+                              │ started by the app or by Android
+```
+
+- The app syncs at its start, after each change, when it comes back to the
+  front, and every minute while it is open. On Android also when the network
+  changes, for example when Tailscale connects.
+- When it is closed, Android starts a sync about every 15 minutes. That is the
+  shortest interval it allows, and it can be longer to save battery.
+- When two devices changed the same entry, the last one to sync wins.
+- When the server has another database or an older one, such as a restored
+  backup, the app asks which side to keep.
+
+## Quick add on Android
+
+```
+QuickAddTile.kt  ──►  QuickAddActivity.kt  ──►  quickAdd() in lib/main.dart
+ the tile              a see-through window      the same form as in the app
+```
+
+The pop-up runs in its own Flutter engine and doesn't start the app. It writes
+to the same SQLite file and leaves the sync to Android.
+
+## Tests
+
+They run the pages against the real API on an in-memory database.
+
+## Font
+
+[Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex), under
+the [SIL Open Font License](assets/fonts/OFL.txt). The files in `assets/fonts`
+are fixed weights with only the Latin letters.

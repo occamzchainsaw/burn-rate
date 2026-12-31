@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.occamzchainsaw.burn_rate_app"
+    namespace = "io.github.occamzchainsaw.burnrate"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,7 +15,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.occamzchainsaw.burn_rate_app"
+        applicationId = "io.github.occamzchainsaw.burnrate"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

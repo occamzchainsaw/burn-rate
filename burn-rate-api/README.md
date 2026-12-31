@@ -45,6 +45,14 @@ the server, this makes it available over HTTPS to your own devices only:
 sudo tailscale serve --bg 8080
 ```
 
+This takes over port 443 of the server's Tailscale address. If
+`tailscale serve status` shows that something else already uses it, choose
+another port, which then belongs to the address in the app:
+
+```bash
+sudo tailscale serve --bg --https=8443 8080
+```
+
 `tailscale serve status` prints the `https://….ts.net` address for the app.
 
 ### Backups

@@ -1,41 +1,60 @@
+import 'dart:async';
+
 import 'package:burn_rate_app/src/app.dart';
 import 'package:burn_rate_app/src/connection.dart';
+import 'package:burn_rate_app/src/ledger.dart';
+import 'package:burn_rate_app/src/transaction_sheet.dart';
 import 'package:burn_rate_core/burn_rate_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 import 'fake_server.dart';
 
 /// Amounts are formatted with no-break spaces.
 Finder _money(String text) => find.byWidgetPredicate(
-  (w) => w is Text && w.data?.replaceAll('\u00A0', ' ') == text,
+  (w) =>
+      w is Text &&
+      (w.data ?? w.textSpan?.toPlainText())?.replaceAll('\u00A0', ' ') == text,
   description: 'amount "$text"',
 );
 
 void main() {
   late FakeServer server;
   late BurnRateClient client;
+  late LocalStore store;
+  late StreamController<void> network;
   final now = DateTime.now();
-  final thisMonth = DateTime.utc(now.year, now.month);
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final firstOfMonth = DateTime.utc(now.year, now.month);
 
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     server = FakeServer();
     client = server.connect(testConnection);
+    store = LocalStore(sqlite3.openInMemory());
+    network = StreamController<void>.broadcast();
   });
 
-  Future<void> start(WidgetTester tester, {Connection? connection}) async {
-    // A phone: 412 x 915 logical pixels.
+  void usePhone(WidgetTester tester) {
+    // 412 x 915 logical pixels
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+  }
+
+  Future<void> start(WidgetTester tester, {Connection? connection}) async {
+    usePhone(tester);
     await tester.pumpWidget(
       BurnRateApp(
-        store: const ConnectionStore(),
+        store: store,
+        connections: const ConnectionStore(),
         connection: connection,
         createClient: server.connect,
+        networkChanges: network.stream,
       ),
     );
     await tester.pumpAndSettle();
@@ -58,89 +77,144 @@ void main() {
       amount: amount,
       currency: currency,
       categoryId: category.id,
-      date: date ?? thisMonth,
+      date: date ?? firstOfMonth,
       note: note,
     ),
   );
 
-  Finder field(String label) => find.widgetWithText(TextFormField, label);
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  Finder inSheet(String text) => find.descendant(
+    of: find.byType(TransactionSheet),
+    matching: find.text(text),
+  );
+
+  Future<void> typeAmount(WidgetTester tester, String keys) async {
+    for (final key in keys.split('')) {
+      await tester.tap(inSheet(key).last);
+    }
+    await tester.pumpAndSettle();
+  }
+
+  final save = find.widgetWithText(FilledButton, 'Save');
+  bool canSave(WidgetTester tester) =>
+      tester.widget<FilledButton>(save).onPressed != null;
 
   testWidgets('first start asks for the server and checks the key', (
     tester,
   ) async {
     await start(tester);
+    expect(find.text('Sync now'), findsNothing);
 
-    await tester.enterText(field('Address'), 'server.test');
-    await tester.enterText(field('API key'), 'wrong');
-    await tester.tap(find.text('Connect'));
-    await tester.pumpAndSettle();
+    final address = find.byType(TextFormField).first;
+    final key = find.byType(TextFormField).last;
+    await tester.enterText(address, 'server.test');
+    await tester.enterText(key, 'wrong');
+    await tap(tester, find.text('Test and save'));
     expect(find.textContaining('Enter an address like'), findsOneWidget);
 
-    await tester.enterText(field('Address'), 'https://server.test');
-    await tester.tap(find.text('Connect'));
-    await tester.pumpAndSettle();
+    await tester.enterText(address, 'https://server.test');
+    await tap(tester, find.text('Test and save'));
     expect(find.text('The server rejected the API key.'), findsOneWidget);
     expect(await const ConnectionStore().load(), isNull);
 
-    await tester.enterText(field('API key'), testApiKey);
-    await tester.tap(find.text('Connect'));
-    await tester.pumpAndSettle();
+    await tester.enterText(key, testApiKey);
+    await tap(tester, find.text('Test and save'));
     expect(find.text('No transactions this month'), findsOneWidget);
     expect((await const ConnectionStore().load())!.apiKey, testApiKey);
+  });
+
+  testWidgets('shows one summary, in PLN, and the amount per category', (
+    tester,
+  ) async {
+    final food = await addCategory('Food');
+    final rent = await addCategory('Rent');
+    final trips = await addCategory('Trips');
+    final pay = await addCategory('Pay', TransactionType.income);
+    await addTransaction(food, 1000);
+    await addTransaction(food, 250);
+    await addTransaction(rent, 5000);
+    await addTransaction(pay, 25000);
+    await addTransaction(food, 700, currency: 'EUR');
+    await addTransaction(trips, 300, currency: 'EUR');
+    await start(tester, connection: testConnection);
+
+    expect(find.text('Spent'), findsOneWidget);
+    expect(_money('62,50 zł'), findsOneWidget);
+    expect(_money('of 250,00 zł earned'), findsOneWidget);
+    expect(_money('187,50 zł left'), findsOneWidget);
+    expect(_money('Also spent 10,00 €'), findsOneWidget);
+
+    expect(_money('50,00 zł'), findsNWidgets(2)); // category, transaction
+    expect(_money('7,00 € + 12,50 zł'), findsOneWidget);
+    expect(_money('3,00 €'), findsNWidgets(2));
+    expect(find.text('Pay'), findsOneWidget); // only the transaction
+    expect(_money('+250,00 zł'), findsOneWidget);
+  });
+
+  testWidgets('says when more was spent than earned', (tester) async {
+    await addTransaction(await addCategory('Food'), 1000);
+    await start(tester, connection: testConnection);
+    expect(_money('of 0,00 zł earned'), findsOneWidget);
+    expect(_money('10,00 zł over'), findsOneWidget);
   });
 
   testWidgets('adds a transaction together with its category', (tester) async {
     await start(tester, connection: testConnection);
 
-    await tester.tap(find.text('Add'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(find.text('Enter an amount like 45,99'), findsOneWidget);
-    expect(find.text('Choose a category'), findsOneWidget);
+    await tap(tester, find.text('Add transaction'));
+    expect(canSave(tester), isFalse);
+    await typeAmount(tester, '045,,999');
+    expect(find.text('45,99'), findsOneWidget);
+    expect(canSave(tester), isFalse);
 
-    await tester.enterText(field('Amount'), '45,99');
-    await tester.tap(find.byTooltip('New category'));
-    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('New category'));
     await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Food');
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Save').last);
-    await tester.pumpAndSettle();
-    await tester.enterText(field('Note'), '  Biedronka ');
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
+    await tap(tester, save.last);
+    await tester.enterText(find.widgetWithText(TextField, 'Note'), ' Lidl ');
+    await tester.pump();
+    await tap(tester, save);
 
     final saved = (await client.transactions.list()).single;
     expect(saved.amount, 4599);
     expect(saved.currency, 'PLN');
-    expect(saved.note, 'Biedronka');
-    expect(formatDate(saved.date), formatDate(now));
-
-    expect(find.text('Food'), findsOneWidget);
-    expect(find.text('Biedronka'), findsOneWidget);
-    expect(_money('45,99 zł'), findsNWidgets(2)); // Spent, and the entry
-    expect(_money('-45,99 zł'), findsOneWidget); // Difference
+    expect(saved.note, 'Lidl');
+    expect(saved.date, today);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Lidl'), findsOneWidget);
+    expect(find.byIcon(Icons.schedule), findsNothing);
   });
 
-  testWidgets('summarises each currency on its own', (tester) async {
-    final food = await addCategory('Food');
-    final pay = await addCategory('Pay', TransactionType.income);
-    await addTransaction(food, 1000);
-    await addTransaction(food, 250);
-    await addTransaction(pay, 9000);
-    await addTransaction(food, 700, currency: 'EUR');
+  testWidgets('takes the amount from a keyboard', (tester) async {
     await start(tester, connection: testConnection);
+    await tap(tester, find.text('Add transaction'));
+    for (final (key, character) in [
+      (LogicalKeyboardKey.digit1, '1'),
+      (LogicalKeyboardKey.numpad2, '2'),
+      (LogicalKeyboardKey.period, '.'),
+      (LogicalKeyboardKey.digit5, '5'),
+      (LogicalKeyboardKey.digit6, '6'),
+    ]) {
+      await tester.sendKeyEvent(key, character: character);
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+    expect(find.text('12,5'), findsOneWidget);
+  });
 
-    expect(_money('12,50 zł'), findsOneWidget);
-    expect(_money('77,50 zł'), findsOneWidget);
-    expect(_money('-7,00 €'), findsOneWidget);
-    expect(_money('+90,00 zł'), findsOneWidget);
-
-    // The totals per category open below the figures. EUR comes first.
-    await tester.tap(find.byType(ExpansionTile).last);
-    await tester.pumpAndSettle();
-    expect(_money('12,50 zł'), findsNWidgets(2));
-    expect(_money('+90,00 zł'), findsNWidgets(2));
+  testWidgets('drops decimals that a currency does not have', (tester) async {
+    await start(tester, connection: testConnection);
+    await tap(tester, find.text('Add transaction'));
+    await typeAmount(tester, '500,25');
+    await tap(tester, find.byTooltip('Currency'));
+    await tap(tester, find.text('JPY'));
+    expect(find.text('500'), findsOneWidget);
+    await typeAmount(tester, ',');
+    expect(find.text('500'), findsOneWidget);
   });
 
   testWidgets('switches months', (tester) async {
@@ -152,14 +226,12 @@ void main() {
     expect(find.text('this month'), findsOneWidget);
     expect(find.text('last month'), findsNothing);
 
-    await tester.tap(find.byTooltip('Previous month'));
-    await tester.pumpAndSettle();
-    expect(find.text(DateFormat.yMMM().format(previous)), findsOneWidget);
+    await tap(tester, find.byTooltip('Previous month'));
+    expect(find.text(DateFormat.yMMMM().format(previous)), findsOneWidget);
     expect(find.text('this month'), findsNothing);
     expect(find.text('last month'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Next month'));
-    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Next month'));
     expect(find.text('this month'), findsOneWidget);
   });
 
@@ -169,24 +241,16 @@ void main() {
     await addTransaction(food, 123456, note: 'Typo');
     await start(tester, connection: testConnection);
 
-    await tester.tap(find.text('Typo'));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text('Typo'));
     expect(find.text('1234,56'), findsOneWidget);
 
     // An expense category is no choice for income.
-    await tester.tap(find.text('Income'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(find.text('Choose a category'), findsOneWidget);
-    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
-    await tester.pumpAndSettle();
-    expect(find.text('Food'), findsNothing);
-    await tester.tap(find.text('Pay').last);
-    await tester.pumpAndSettle();
-    await tester.enterText(field('Note'), '');
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text('Income'));
+    expect(inSheet('Food'), findsNothing);
+    expect(canSave(tester), isFalse);
+    await tap(tester, inSheet('Pay'));
+    await tester.enterText(find.byType(TextField), '');
+    await tap(tester, save);
 
     final edited = (await client.transactions.list()).single;
     expect(edited.type, TransactionType.income);
@@ -194,93 +258,153 @@ void main() {
     expect(edited.amount, 123456);
     expect(edited.note, isNull);
 
-    await tester.tap(find.text('Pay'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Delete'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text('Pay'));
+    await tap(tester, find.byTooltip('Delete'));
+    await tap(tester, find.widgetWithText(FilledButton, 'Delete'));
     expect(find.text('No transactions this month'), findsOneWidget);
     expect(await client.transactions.list(), isEmpty);
   });
 
-  testWidgets('manages categories and shows why the server refuses', (
+  testWidgets('works without the server and syncs when it is back', (
     tester,
   ) async {
+    await addTransaction(await addCategory('Food'), 100);
+    await start(tester, connection: testConnection);
+
+    server.isReachable = false;
+    await tap(tester, find.text('Add transaction'));
+    await typeAmount(tester, '23,5');
+    await tap(tester, inSheet('Food'));
+    await tap(tester, save);
+    expect(_money('23,50 zł'), findsOneWidget);
+    expect(find.byIcon(Icons.schedule), findsOneWidget);
+    expect(
+      find.textContaining('1 entry waits on this phone and syncs by itself'),
+      findsOneWidget,
+    );
+    expect(store.transactions(), hasLength(2));
+
+    server.isReachable = true;
+    network.add(null);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.schedule), findsNothing);
+    expect(find.textContaining('Server not reachable'), findsNothing);
+    expect(await client.transactions.list(), hasLength(2));
+  });
+
+  testWidgets('starts with the stored data when the server is away', (
+    tester,
+  ) async {
+    final food = store.saveCategory(
+      const CategoryDraft(name: 'Food', type: TransactionType.expense),
+    );
+    store.saveTransaction(
+      TransactionDraft(
+        type: TransactionType.expense,
+        amount: 4200,
+        currency: 'PLN',
+        categoryId: food.id,
+        date: firstOfMonth,
+      ),
+    );
+    server.isReachable = false;
+    await start(tester, connection: testConnection);
+    expect(find.text('Food'), findsNWidgets(2));
+  });
+
+  testWidgets('asks which data to keep when the server lost its own', (
+    tester,
+  ) async {
+    await addTransaction(await addCategory('Food'), 100);
+    await start(tester, connection: testConnection);
+    server.loseEverything();
+    network.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Food'), findsNWidgets(2));
+
+    await tap(tester, find.text('Decide'));
+    await tap(tester, find.text('Upload'));
+    expect(find.text('Decide'), findsNothing);
+    expect(await client.transactions.list(), hasLength(1));
+
+    server.loseEverything();
+    network.add(null);
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Decide'));
+    await tap(tester, find.text('Replace'));
+    expect(find.text('No transactions this month'), findsOneWidget);
+  });
+
+  testWidgets('manages categories', (tester) async {
     final food = await addCategory('Food');
     await addCategory('Rent');
     await addTransaction(food, 100);
     await start(tester, connection: testConnection);
-    await tester.tap(find.byTooltip('Categories'));
-    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Settings'));
+    expect(find.text('Up to date'), findsOneWidget);
+    expect(find.textContaining('Last synced today at'), findsOneWidget);
+    await tap(tester, find.text('Categories'));
 
-    await tester.tap(find.text('Rent'));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text('Rent'));
     await tester.enterText(find.byType(TextField), 'food');
     await tester.pump();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
+    await tap(tester, save);
     expect(
       find.text("An expense category named 'Food' already exists"),
       findsOneWidget,
     );
-
-    await tester.tap(find.byTooltip('Delete Rent'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-    await tester.pumpAndSettle();
+    await tap(tester, find.text('Delete'));
     expect(find.text('Rent'), findsNothing);
 
-    ScaffoldMessenger.of(tester.element(find.text('Food'))).clearSnackBars();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Delete Food'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('still exist'), findsOneWidget);
-    expect(find.text('Food'), findsOneWidget);
+    await tap(tester, find.text('Food'));
+    await tap(tester, find.text('Delete'));
+    expect(find.text("'Food' still has transactions"), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Groceries');
+    await tester.pump();
+    await tap(tester, save);
+    expect(find.text('Groceries'), findsOneWidget);
+
+    await tap(tester, find.text('New income category'));
+    await tester.enterText(find.byType(TextField), 'Salary');
+    await tester.pump();
+    await tap(tester, save);
+
+    expect(
+      [for (final c in await client.categories.list()) (c.name, c.type)],
+      [
+        ('Groceries', TransactionType.expense),
+        ('Salary', TransactionType.income),
+      ],
+    );
   });
 
-  testWidgets('recovers when the server is reachable again', (tester) async {
-    await addTransaction(await addCategory('Food'), 100);
-    server.isReachable = false;
-    await start(tester, connection: testConnection);
-    expect(find.textContaining("Can't reach the server."), findsOneWidget);
-
-    server.isReachable = true;
-    await tester.tap(find.text('Try again'));
-    await tester.pumpAndSettle();
-    expect(find.text('Food'), findsOneWidget);
-  });
-
-  testWidgets('keeps the form when saving fails', (tester) async {
-    await addCategory('Food');
-    await start(tester, connection: testConnection);
-    await tester.tap(find.text('Add'));
-    await tester.pumpAndSettle();
-    await tester.enterText(field('Amount'), '10');
-    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Food').last);
+  testWidgets('the pop-up stores a transaction and says so', (tester) async {
+    usePhone(tester);
+    store.saveCategory(
+      const CategoryDraft(name: 'Food', type: TransactionType.expense),
+    );
+    final closed = <String?>[];
+    final ledger = Ledger(store, month: now);
+    addTearDown(ledger.dispose);
+    await tester.pumpWidget(
+      BurnRateMaterialApp(
+        home: QuickAddPage(
+          ledger: ledger,
+          onClose: ([saved]) => closed.add(saved),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
-    server.isReachable = false;
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining("Can't reach the server."), findsOneWidget);
-    expect(find.text('10'), findsOneWidget);
-  });
+    await typeAmount(tester, '7');
+    await tap(tester, inSheet('Food'));
+    await tap(tester, save);
+    expect(closed.single, 'Saved 7,00 PLN, Food');
+    expect(store.transactions().single.amount, 700);
+    expect(store.pendingChanges(), hasLength(2));
 
-  testWidgets('changes the server from the settings', (tester) async {
-    await start(tester, connection: testConnection);
-    await addTransaction(await addCategory('Food'), 100);
-
-    await tester.tap(find.byTooltip('Server'));
-    await tester.pumpAndSettle();
-    expect(find.text('https://server.test'), findsOneWidget);
-    await tester.tap(find.text('Connect'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Food'), findsOneWidget);
+    // Tapping next to the sheet closes it.
+    await tester.tapAt(const Offset(200, 40));
+    expect(closed, [isNotNull, isNull]);
   });
 }

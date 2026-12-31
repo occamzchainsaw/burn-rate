@@ -12,23 +12,32 @@ final testConnection = Connection(
   apiKey: testApiKey,
 );
 
-/// The real API with in-memory storage, called without a network.
+/// The real API on an in-memory database, called without a network.
 class FakeServer {
-  final _handler = api.buildHandler(
-    api.InMemoryTransactionRepository(),
-    api.InMemoryCategoryRepository(),
-    apiKey: testApiKey,
-    logging: false,
-  );
+  var _db = api.openDatabase(':memory:');
 
   bool isReachable = true;
+
+  /// Requests wait for this before they are answered.
+  Future<void>? hold;
+
+  /// What happens when the server is set up again without a backup.
+  void loseEverything() => _db = api.openDatabase(':memory:');
 
   BurnRateClient connect(Connection connection) => BurnRateClient(
     connection.url,
     apiKey: connection.apiKey,
     httpClient: MockClient((request) async {
+      await hold;
       if (!isReachable) throw http.ClientException('Connection refused');
-      final response = await _handler(
+      final handler = api.buildHandler(
+        api.SqliteTransactionRepository(_db),
+        api.SqliteCategoryRepository(_db),
+        readSyncState: () => api.readSyncState(_db),
+        apiKey: testApiKey,
+        logging: false,
+      );
+      final response = await handler(
         shelf.Request(
           request.method,
           request.url,
